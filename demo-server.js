@@ -44,10 +44,13 @@
   const path = { join: (...p) => p.join('/').replace(/\/+/g, '/') };
   const UPLOADS_KEY = 'demo-uploads';
   const uploads = JSON.parse(LS.getItem(UPLOADS_KEY) || '{}');
+  const base = (p) => p.split('/').pop();
+  const saveUploads = () => { try { LS.setItem(UPLOADS_KEY, JSON.stringify(uploads)); } catch { /* память браузера заполнена */ } };
   const fs = {
-    existsSync: (p) => p.endsWith('/mbank-qr.png') || LS.getItem(KEY + p) !== null,
+    existsSync: (p) => p.endsWith('/mbank-qr.png') || LS.getItem(KEY + p) !== null || !!uploads[base(p)],
     mkdirSync: () => {},
-    readFileSync: (p) => LS.getItem(KEY + p),
+    readFileSync: (p) => uploads[base(p)] ? { toString: () => uploads[base(p)].split(',')[1] } : LS.getItem(KEY + p),
+    rmSync: (p) => { delete uploads[base(p)]; saveUploads(); },
     writeFileSync: (p, data) => {
       if (data && data.enc === 'base64') {
         const name = p.split('/').pop(), ext = name.split('.').pop();
@@ -166,10 +169,12 @@ const MBANK = {
 const STORAGE = process.env.STORAGE_DIR || __dirname;
 const DATA_DIR = path.join(STORAGE, 'data');
 const UPLOADS = path.join(STORAGE, 'uploads');
+const PRIVATE = path.join(STORAGE, 'private-docs'); // не раздаётся как статика
 const PUBLIC = path.join(__dirname, 'public');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS, { recursive: true });
+fs.mkdirSync(PRIVATE, { recursive: true });
 
 // ---------- Справочники ----------
 const CATEGORIES = [
@@ -200,12 +205,16 @@ const REQUEST_PHOTOS = 5; // фото к заявке клиента (грунт
 const LICENSES = ['B', 'C', 'CE', 'D', 'Тракторист-машинист', 'Крановщик', 'Машинист экскаватора'];
 const SCHEDULES = ['Полный день', 'Посменно', 'Вахта', 'Разовые работы'];
 const SALARY_UNITS = ['смена', 'день', 'месяц', 'час'];
+// Подтверждающие документы водителя: видят только сам водитель и админ, заказчикам — отметка «проверено»
+const DOC_TYPES = ['Водительское удостоверение', 'Удостоверение тракториста-машиниста', 'Удостоверение крановщика', 'Удостоверение машиниста экскаватора', 'Трудовая книжка / справка с работы', 'Другой документ'];
+const MAX_DOCS = 4;
 
 // ---------- Простая БД в JSON-файле ----------
 let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [] };
 if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
 db.requests.forEach((r) => (r.photos ||= []));
+db.drivers.forEach((d) => { d.docs ||= []; d.docsStatus ||= 'none'; });
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -246,19 +255,22 @@ function userStats(userId) {
 }
 const newStats = () => Object.fromEntries(STAT_TYPES.map((t) => [t, []]));
 
+// Демо-документы: только названия, без файлов
+const demoDocs = (types) => types.map((type) => ({ id: id(), type, file: '', at: now() }));
+
 // Демо: заявки клиентов с фото и анкеты водителей
 function addDemoRequestsAndDrivers(a, b) {
   db.requests.push({ id: id(), ownerId: b.id, category: 'dump', city: 'Бишкек', date: 'В субботу, с утра', budget: 6000, description: 'Вывезти строительный мусор после ремонта: битый кирпич и плитка, примерно 2 самосвала. Нужна погрузка.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-waste.jpg'], createdAt: now() - 2 * 3600e3 });
   db.requests.push({ id: id(), ownerId: b.id, category: 'loader', city: 'Бишкек', date: 'На этой неделе', budget: 4000, description: 'Убрать остатки старого фундамента (бетон, камни) и разровнять площадку под гараж.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-rubble.jpg'], createdAt: now() - 5 * 3600e3 });
   const drivers = [
-    { name: 'Нурлан (демо)', phone: '+996777100200', city: 'Бишкек', categories: ['excavator', 'loader'], licenses: ['B', 'C', 'Машинист экскаватора'], experience: 12, schedule: 'Полный день', salary: 3500, salaryUnit: 'смена', about: 'Работал на JCB 3CX и Hyundai R210 в строительной компании 8 лет. Траншеи, котлованы, планировка, погрузка. Без аварий, есть рекомендации.' },
+    { name: 'Нурлан (демо)', phone: '+996777100200', city: 'Бишкек', categories: ['excavator', 'loader'], licenses: ['B', 'C', 'Машинист экскаватора'], experience: 12, schedule: 'Полный день', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение машиниста экскаватора']), salary: 3500, salaryUnit: 'смена', about: 'Работал на JCB 3CX и Hyundai R210 в строительной компании 8 лет. Траншеи, котлованы, планировка, погрузка. Без аварий, есть рекомендации.' },
     { name: 'Эрлан (демо)', phone: '+996555300400', city: 'Ош', categories: ['dump', 'mixer'], licenses: ['B', 'C', 'CE'], experience: 7, schedule: 'Посменно', salary: 45000, salaryUnit: 'месяц', about: 'Водитель самосвала Howo и Shacman, возил щебень и песок с карьера. Знаю дороги Оша и области. Готов к переработкам.' },
-    { name: 'Тимур (демо)', phone: '+996700500600', city: 'Каракол', categories: ['crane', 'manipulator'], licenses: ['C', 'Крановщик'], experience: 15, schedule: 'Вахта', salary: 5000, salaryUnit: 'смена', about: 'Крановщик автокрана 25 т (Ивановец, Клинцы). Монтаж ЖБИ, металлоконструкций. Есть удостоверение крановщика, работал на вахте в Кумторе.' },
+    { name: 'Тимур (демо)', phone: '+996700500600', city: 'Каракол', categories: ['crane', 'manipulator'], licenses: ['C', 'Крановщик'], experience: 15, schedule: 'Вахта', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение крановщика']), salary: 5000, salaryUnit: 'смена', about: 'Крановщик автокрана 25 т (Ивановец, Клинцы). Монтаж ЖБИ, металлоконструкций. Есть удостоверение крановщика, работал на вахте в Кумторе.' },
   ];
   drivers.forEach((d, i) => {
     const u = { id: id(), name: d.name, phone: d.phone, email: '', password: hashPassword('demo123'), createdAt: now() - 30 * 864e5, proUntil: 0 };
     db.users.push(u);
-    db.drivers.push({ id: id(), ownerId: u.id, ...d, photo: '', active: true, stats: newStats(), createdAt: now() - (i + 1) * 7200e3 });
+    db.drivers.push({ id: id(), ownerId: u.id, docs: [], docsStatus: 'none', ...d, photo: '', active: true, stats: newStats(), createdAt: now() - (i + 1) * 7200e3 });
   });
   db.reviews.push({ id: id(), targetId: db.users[db.users.length - 3].id, authorId: a.id, rating: 5, text: 'Демо-отзыв: аккуратно работает на экскаваторе, приехал вовремя.', createdAt: now() - 2 * 864e5 });
 }
@@ -302,6 +314,14 @@ if (!db.demoPhotos) {
   }
   db.demoPhotos = 1;
   save();
+}
+// Обновление старой базы: отметка «документы проверены» у демо-водителей
+if (!db.demoDocs) {
+  for (const [phone, types] of [['+996777100200', ['Водительское удостоверение', 'Удостоверение машиниста экскаватора']], ['+996700500600', ['Водительское удостоверение', 'Удостоверение крановщика']]]) {
+    const u = db.users.find((x) => x.phone === phone), d = u && db.drivers.find((x) => x.ownerId === u.id);
+    if (d && !d.docs.length) Object.assign(d, { docs: demoDocs(types), docsStatus: 'verified' });
+  }
+  db.demoDocs = 1;
 }
 // Обновление старой базы: добавить демо-водителей и заявки с фото
 if (!db.demoDrivers) {
@@ -353,7 +373,7 @@ function listingView(l, withStats) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS }));
 
 // --- Авторизация
 function newSession(u) {
@@ -596,18 +616,42 @@ app.post('/api/requests/:id/close', requireAuth, (req, res) => {
 // --- Водители: анкеты водителей и машинистов, поиск по технике, городу и стажу
 function driverView(d, viewer) {
   const owner = db.users.find((u) => u.id === d.ownerId);
-  const { stats, phone, ...rest } = d;
+  const { stats, phone, docs, docsReason, ...rest } = d;
   const mine = viewer && viewer.id === d.ownerId;
-  return { ...rest, views: stats.view.length, ownerPro: isPro(owner), rating: ratingOf(d.ownerId), mine, ...(mine ? { stats: statCounts(d), phone } : {}) };
+  return {
+    ...rest, views: stats.view.length, ownerPro: isPro(owner), rating: ratingOf(d.ownerId), mine,
+    docTypes: [...new Set(docs.map((x) => x.type))], // заказчикам — только названия документов
+    ...(mine ? { stats: statCounts(d), phone, docs: docs.map((x) => ({ id: x.id, type: x.type, at: x.at })), docsReason: docsReason || '' } : {}),
+  };
 }
+// Файлы документов лежат в закрытой папке; отдаём их только владельцу и админу
+function savePrivateDoc(dataUrl) {
+  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl || '');
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 3 * 1024 * 1024) return null;
+  const name = id() + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  fs.writeFileSync(path.join(PRIVATE, name), buf);
+  return name;
+}
+const docImage = (file) => {
+  if (!file) return '';
+  const p = path.join(PRIVATE, file);
+  if (!fs.existsSync(p)) return '';
+  const ext = file.split('.').pop();
+  return `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,` + fs.readFileSync(p).toString('base64');
+};
+const docsWithImages = (d) => d.docs.map((x) => ({ id: x.id, type: x.type, at: x.at, image: docImage(x.file) }));
 app.get('/api/drivers', (req, res) => {
   const { category, city } = req.query;
   const minExp = Number(req.query.minExp) || 0;
   const qq = String(req.query.q || '').toLowerCase().trim();
+  const verified = req.query.verified === '1';
   const list = db.drivers.filter((d) => d.active && (!category || d.categories.includes(category)) && (!city || d.city === city) && d.experience >= minExp &&
+    (!verified || d.docsStatus === 'verified') &&
     (!qq || (d.name + ' ' + d.about + ' ' + d.licenses.join(' ')).toLowerCase().includes(qq)))
     .map((d) => driverView(d, req.user))
-    .sort((a, b) => (b.ownerPro - a.ownerPro) || (b.rating.avg - a.rating.avg) || (b.experience - a.experience));
+    .sort((a, b) => (b.ownerPro - a.ownerPro) || ((b.docsStatus === 'verified') - (a.docsStatus === 'verified')) || (b.rating.avg - a.rating.avg) || (b.experience - a.experience));
   res.json(list.slice(0, 200));
 });
 app.get('/api/drivers/:id', (req, res) => {
@@ -654,9 +698,37 @@ app.post('/api/my/driver', requireAuth, (req, res) => {
   let d = db.drivers.find((x) => x.ownerId === u.id);
   const photo = b.photo && String(b.photo).startsWith('data:') ? savePhoto(b.photo) : undefined;
   if (d) Object.assign(d, fields, photo ? { photo } : {}, b.photo === '' ? { photo: '' } : {}, { updatedAt: now() });
-  else db.drivers.push((d = { id: id(), ownerId: u.id, ...fields, photo: photo || '', active: true, stats: newStats(), createdAt: now() }));
+  else db.drivers.push((d = { id: id(), ownerId: u.id, ...fields, photo: photo || '', active: true, stats: newStats(), docs: [], docsStatus: 'none', createdAt: now() }));
   save();
   res.json(driverView(d, u));
+});
+// Документы: свои — с картинками (только владелец), добавить, удалить
+const myDriver = (req) => db.drivers.find((x) => x.ownerId === req.user.id);
+app.get('/api/my/driver/docs', requireAuth, (req, res) => {
+  const d = myDriver(req);
+  res.json(d ? docsWithImages(d) : []);
+});
+app.post('/api/my/driver/docs', requireAuth, (req, res) => {
+  const d = myDriver(req);
+  if (!d) return res.status(400).json({ error: 'Сначала сохраните анкету водителя' });
+  if (d.docs.length >= MAX_DOCS) return res.status(400).json({ error: `Можно прикрепить до ${MAX_DOCS} документов` });
+  if (!DOC_TYPES.includes(req.body.type)) return res.status(400).json({ error: 'Выберите, какой это документ' });
+  const file = savePrivateDoc(req.body.image);
+  if (!file) return res.status(400).json({ error: 'Прикрепите фото документа (JPG или PNG, до 3 МБ)' });
+  d.docs.push({ id: id(), type: req.body.type, file, at: now() });
+  d.docsStatus = 'pending'; d.docsReason = ''; // новый документ — снова на проверку
+  save();
+  res.json({ ok: true, docsStatus: d.docsStatus });
+});
+app.delete('/api/my/driver/docs/:docId', requireAuth, (req, res) => {
+  const d = myDriver(req);
+  const i = d ? d.docs.findIndex((x) => x.id === req.params.docId) : -1;
+  if (i < 0) return res.status(404).json({ error: 'Документ не найден' });
+  const [doc] = d.docs.splice(i, 1);
+  if (doc.file) fs.rmSync(path.join(PRIVATE, doc.file), { force: true });
+  if (!d.docs.length) d.docsStatus = 'none';
+  save();
+  res.json({ ok: true, docsStatus: d.docsStatus });
 });
 app.post('/api/my/driver/toggle', requireAuth, (req, res) => {
   const d = db.drivers.find((x) => x.ownerId === req.user.id);
@@ -667,6 +739,7 @@ app.post('/api/my/driver/toggle', requireAuth, (req, res) => {
 app.delete('/api/my/driver', requireAuth, (req, res) => {
   const i = db.drivers.findIndex((x) => x.ownerId === req.user.id);
   if (i < 0) return res.status(404).json({ error: 'Анкета не найдена' });
+  db.drivers[i].docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true }));
   db.drivers.splice(i, 1); save();
   res.json({ ok: true });
 });
@@ -724,6 +797,23 @@ app.get('/api/admin/payments', requireAdmin, (req, res) => {
   const list = db.payments.filter((p) => p.status !== 'awaiting').sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 100)
     .map((p) => { const u = db.users.find((x) => x.id === p.userId); return { ...paymentView(p), activated: !!p.activated, userName: u?.name, userPhone: u?.phone, codeAt: p.codeAt }; });
   res.json(list);
+});
+// --- Админ: проверка документов водителей
+app.get('/api/admin/drivers', requireAdmin, (req, res) => {
+  res.json(db.drivers.filter((d) => d.docsStatus === 'pending').sort((a, b) => b.createdAt - a.createdAt)
+    .map((d) => ({ ...driverView(d), phone: d.phone, docs: docsWithImages(d) })));
+});
+app.post('/api/admin/drivers/:id/verify', requireAdmin, (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!d) return res.status(404).json({ error: 'Не найдено' });
+  d.docsStatus = 'verified'; d.docsReason = ''; d.verifiedAt = now(); save();
+  res.json({ ok: true });
+});
+app.post('/api/admin/drivers/:id/reject', requireAdmin, (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!d) return res.status(404).json({ error: 'Не найдено' });
+  d.docsStatus = 'rejected'; d.docsReason = String(req.body.reason || 'Документ не читается').slice(0, 200); save();
+  res.json({ ok: true });
 });
 app.post('/api/admin/payments/:id/approve', requireAdmin, (req, res) => {
   const p = db.payments.find((x) => x.id === req.params.id);

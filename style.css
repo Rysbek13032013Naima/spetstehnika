@@ -130,3 +130,13 @@ a.probar{color:inherit}
 h3{font-size:15px;margin:14px 0 6px}
 .pick{display:flex;flex-wrap:wrap;gap:6px}.pick .chip{font-size:13px;padding:7px 12px}
 @media(min-width:768px){#dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}
+/* Документы водителей */
+.vbadge{display:inline-block;font-size:12px;font-weight:600;color:#166534;background:#dcfce7;border-radius:6px;padding:2px 8px;margin:3px 0}
+.docstat{font-size:14px;padding:8px 10px;border-radius:10px;margin:6px 0;background:#f3f4f6}
+.docstat.verified{background:#dcfce7;color:#166534}.docstat.pending{background:#fef3c7;color:#92400e}.docstat.rejected{background:#fef2f2;color:#991b1b}
+.doclist{margin:6px 0;padding-left:4px;list-style:none}.doclist li{margin:4px 0}
+.docrow{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--ln)}
+.docrow img,.docrow .noimgdoc{width:64px;height:48px;object-fit:cover;border-radius:8px;flex:0 0 auto;cursor:zoom-in;background:#f3f4f6;display:flex;align-items:center;justify-content:center;font-size:22px}
+.docrow .in{flex:1;min-width:0;font-size:14px}
+#docAdd{margin-top:8px}#docAdd label.btn{display:inline-flex;cursor:pointer}
+.check{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin:0 0 12px;cursor:pointer}.check input{width:18px;height:18px;margin:0}

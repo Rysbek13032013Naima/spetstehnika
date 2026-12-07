@@ -285,12 +285,15 @@ async function pageNew(params) {
 const EXP_OPTS = [{ id: '', name: 'Любой стаж' }, { id: '1', name: 'Стаж от 1 года' }, { id: '3', name: 'от 3 лет' }, { id: '5', name: 'от 5 лет' }, { id: '10', name: 'от 10 лет' }];
 const years = (n) => n === 0 ? 'менее года' : `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет'}`;
 const avatar = (d, cls = 'dava') => d.photo ? `<div class="${cls}" style="background-image:url('${esc(d.photo)}')"></div>` : `<div class="${cls}">👷</div>`;
+const DOC_STATUS = { pending: '⏳ Документы на проверке', verified: '✅ Документы проверены', rejected: '❌ Документы не приняты' };
+const verifiedBadge = (d) => d.docsStatus === 'verified' ? '<span class="vbadge">✅ Документы проверены</span>' : '';
 const salaryText = (d) => d.salary ? `${money(d.salary)} <span class="muted">/ ${esc(d.salaryUnit)}</span>` : 'Оплата договорная';
 
 function driverCard(d) {
   return `<a class="dcard ${d.ownerPro ? 'pro' : ''}" href="#/driver/${d.id}">
     ${avatar(d)}
     <div class="in"><div class="nm"><b>${esc(d.name)}</b>${d.ownerPro ? ' <span class="badge">⭐ PRO</span>' : ''}</div>
+      ${verifiedBadge(d)}
       <div class="exp">Стаж: <b>${years(d.experience)}</b> · 📍 ${esc(d.city)}</div>
       <div class="muted cats1">${d.categories.map((c) => cat(c).icon + ' ' + esc(cat(c).name)).join(', ')}</div>
       <div>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</div>
@@ -304,15 +307,17 @@ async function pageDrivers() {
     <div class="hero"><h1>👷 Водители и машинисты</h1><p>Ищете водителя самосвала, машиниста экскаватора или крановщика? Смотрите стаж, опыт и отзывы — звоните напрямую.</p>
     <a class="btn" href="#/new?t=driver">+ Я водитель — добавить анкету</a></div>
     <div class="filters"><select id="dc">${opts(META.categories, state.category, 'Вся техника')}</select><select id="dcity">${opts(META.cities, state.city, 'Все города')}</select><select id="dexp">${opts(EXP_OPTS, state.minExp)}</select></div>
+    <label class="check"><input type="checkbox" id="dver" ${state.verified ? 'checked' : ''}> ✅ Только с проверенными документами</label>
     <div id="dl"><div class="muted">Загрузка…</div></div>`;
   const reload = async () => {
-    const list = await api('/api/drivers?' + new URLSearchParams({ category: state.category, city: state.city, minExp: state.minExp }));
+    const list = await api('/api/drivers?' + new URLSearchParams({ category: state.category, city: state.city, minExp: state.minExp, verified: state.verified ? '1' : '' }));
     document.getElementById('dl').innerHTML = list.length ? list.map(driverCard).join('')
       : '<div class="empty"><div>👷</div>Пока нет водителей по этим условиям.<br>Попробуйте другой город или стаж.</div>';
   };
   document.getElementById('dc').onchange = (e) => { state.category = e.target.value; reload(); };
   document.getElementById('dcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
   document.getElementById('dexp').onchange = (e) => { state.minExp = e.target.value; reload(); };
+  document.getElementById('dver').onchange = (e) => { state.verified = e.target.checked; reload(); };
   reload();
 }
 
@@ -323,7 +328,7 @@ async function pageDriver(id) {
     <div class="box">
       <div style="display:flex;gap:14px;align-items:center">${avatar(d, 'dava big')}
         <div><h1 style="margin:0">${esc(d.name)}</h1>${d.ownerPro ? '<span class="badge">⭐ PRO</span> ' : ''}${d.active ? '' : '<span class="tag">Анкета скрыта</span>'}
-        <div>${ratingHtml(d.rating)}</div><div class="muted">📍 ${esc(d.city)}</div></div></div>
+        <div>${ratingHtml(d.rating)}</div><div class="muted">📍 ${esc(d.city)}</div>${verifiedBadge(d)}</div></div>
       <div class="dinfo">
         <div><span>Стаж</span><b>${years(d.experience)}</b></div>
         <div><span>График</span><b>${esc(d.schedule)}</b></div>
@@ -332,6 +337,10 @@ async function pageDriver(id) {
       <h3>Права и удостоверения</h3><p>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</p>
       <h3>Техника</h3><p>${d.categories.map((c) => `<span class="tag">${cat(c).icon} ${esc(cat(c).name)}</span>`).join('')}</p>
       <h3>Опыт работы</h3><div class="desc">${esc(d.about)}</div>
+      ${d.docTypes.length && (d.docsStatus === 'verified' || d.mine) ? `<h3>Документы</h3>
+        <div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus] || ''}${d.mine && d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) : ''}</div>
+        <ul class="doclist">${d.docTypes.map((t) => `<li>${d.docsStatus === 'verified' ? '✅' : '📄'} ${esc(t)}</li>`).join('')}</ul>
+        ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spetstehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
       <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>
     </div>
     <a class="box seller" href="#/user/${d.ownerId}"><div class="ava">⭐</div><div style="flex:1"><b>Отзывы о водителе</b><div>${ratingHtml(d.rating)}</div></div><span class="muted">Открыть ›</span></a>
@@ -369,6 +378,12 @@ async function pageDriverForm(head, city) {
     <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(d?.phone || ME.user.phone)}">
     <label>Ваше фото (необязательно)</label>
     <div class="photos" id="dph"><label class="add">＋<input type="file" accept="image/*" hidden id="dpf"></label></div>
+    <label>Подтверждающие документы</label>
+    <p class="hint">🔒 Фото документов видит только администратор, чтобы проверить их. Заказчики увидят отметку «✅ Документы проверены» — таким водителям доверяют больше. Номер документа можно прикрыть.</p>
+    ${d && d.docsStatus !== 'none' ? `<div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus]}${d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) + '. Загрузите документ заново' : ''}</div>` : ''}
+    <div id="docList"></div>
+    <div class="row" id="docAdd"><select id="docType">${opts(META.docTypes, '', 'Какой документ?')}</select>
+      <label class="btn sm ghost" style="flex:0 0 auto;margin:0">📎 Фото<input type="file" accept="image/*" hidden id="docFile"></label></div>
     <br><button class="btn">${d ? 'Сохранить анкету' : 'Опубликовать анкету'}</button></form>`;
   document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(null, '', '#/new'); pageNew(new URLSearchParams()); });
   document.querySelectorAll('.pick .chip').forEach((c) => c.onclick = () => {
@@ -382,6 +397,35 @@ async function pageDriverForm(head, city) {
   const photo = d?.photo ? [d.photo] : [];
   const initial = photo[0];
   bindPhotoPicker('dph', 'dpf', photo, 1, 'Можно одно фото');
+  // Документы: уже загруженные (с сервера) и новые (отправим после сохранения анкеты)
+  let oldDocs = d ? await api('/api/my/driver/docs') : [];
+  const newDocs = [];
+  const drawDocs = () => {
+    const all = [...oldDocs.map((x) => ({ ...x, old: true })), ...newDocs];
+    document.getElementById('docList').innerHTML = all.map((x, i) => `<div class="docrow">
+      ${x.image ? `<img class="zoom" src="${esc(x.image)}" alt="">` : '<div class="noimgdoc">📄</div>'}
+      <div class="in"><b>${esc(x.type)}</b><div class="muted">${x.old ? 'Загружен ' + date(x.at) : 'Новый — сохранится вместе с анкетой'}</div></div>
+      <button type="button" class="btn sm danger" data-doc="${i}" aria-label="Убрать документ">✕</button></div>`).join('');
+    document.getElementById('docAdd').style.display = all.length >= META.maxDocs ? 'none' : '';
+    document.querySelectorAll('[data-doc]').forEach((b) => b.onclick = async () => {
+      const x = all[+b.dataset.doc];
+      if (x.old) {
+        if (!confirm('Удалить документ «' + x.type + '»?')) return;
+        try { await api('/api/my/driver/docs/' + x.id, { method: 'DELETE' }); oldDocs = oldDocs.filter((o) => o.id !== x.id); } catch (err) { return toast(err.message); }
+      } else newDocs.splice(newDocs.indexOf(x), 1);
+      drawDocs();
+    });
+  };
+  document.getElementById('docFile').onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = '';
+    const type = document.getElementById('docType').value;
+    if (!type) return toast('Сначала выберите, какой это документ');
+    if (!file) return;
+    newDocs.push({ type, image: await resize(file) });
+    document.getElementById('docType').value = '';
+    drawDocs();
+  };
+  drawDocs();
   f.onsubmit = async (e) => {
     e.preventDefault();
     if (!sel.categories.size) return toast('Отметьте технику, на которой работаете');
@@ -391,7 +435,9 @@ async function pageDriverForm(head, city) {
       const body = { name: f.name.value, city: f.city.value, categories: [...sel.categories], licenses: [...sel.licenses], experience: f.experience.value, about: f.about.value, schedule: f.schedule.value, salary: f.salary.value, salaryUnit: f.salaryUnit.value, phone: f.phone.value };
       if (photo[0] !== initial) body.photo = photo[0] || '';
       const r = await api('/api/my/driver', { method: 'POST', body });
-      toast(d ? 'Анкета сохранена' : 'Анкета опубликована! Заказчики уже могут вам звонить');
+      const sent = newDocs.length;
+      while (newDocs.length) { await api('/api/my/driver/docs', { method: 'POST', body: { type: newDocs[0].type, image: newDocs[0].image } }); newDocs.shift(); }
+      toast((d ? 'Анкета сохранена' : 'Анкета опубликована! Заказчики уже могут вам звонить') + (sent ? '. Документы отправлены на проверку' : ''), 4000);
       location.hash = '#/driver/' + r.id;
     } catch (err) { handleErr(err); btn.disabled = false; }
   };
@@ -488,7 +534,7 @@ async function pageProfile() {
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
     ${u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
-    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: проверка оплат</a>' : ''}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: оплаты и документы водителей</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <h2>Мои объявления</h2>
@@ -501,7 +547,7 @@ async function pageProfile() {
     <h2>Анкета водителя</h2>
     <div class="box">${drv ? `<div class="mylist" style="border:0;padding:0">
       <a href="#/driver/${drv.id}">${avatar(drv, 'dava')}</a>
-      <div class="in"><div class="ttl">${esc(drv.name)} · стаж ${years(drv.experience)}</div><div class="muted">${drv.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}</div>
+      <div class="in"><div class="ttl">${esc(drv.name)} · стаж ${years(drv.experience)}</div><div class="muted">${drv.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}${drv.docsStatus !== 'none' ? ' · ' + DOC_STATUS[drv.docsStatus] : ' · <a href="#/new?t=driver" style="color:var(--acc2)">📎 Прикрепить документы</a>'}</div>
         <div class="muted" style="font-size:12px">👁 ${drv.stats.view} · 📱 ${drv.stats.phone} · 📞 ${drv.stats.call} · 💬 ${drv.stats.wa}</div></div>
       <a class="btn sm ghost" href="#/new?t=driver">✏️</a>
       <button class="btn sm ghost" id="drvToggle">${drv.active ? 'Скрыть' : 'Показать'}</button>
@@ -604,15 +650,23 @@ function pageReset() {
 
 async function pageAdmin() {
   if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
-  const list = await api('/api/admin/payments');
+  const [list, drv] = await Promise.all([api('/api/admin/payments'), api('/api/admin/drivers')]);
   const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено' };
-  $app.innerHTML = `<h1>Проверка оплат</h1><p class="muted">Сверьте код и сумму с поступлениями в Mbank Бизнес, затем подтвердите.</p>
+  $app.innerHTML = `<h1>Документы водителей</h1><p class="muted">Проверьте, что документ читается и имя совпадает с анкетой. Нажмите на фото, чтобы увеличить.</p>
+    ${drv.length ? drv.map((d) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><a href="#/driver/${d.id}"><b>${esc(d.name)}</b></a><span class="muted">стаж ${years(d.experience)} · ${esc(d.city)}</span></div>
+      <div class="muted"><a href="tel:${esc(d.phone)}">${fmtPhone(d.phone)}</a></div>
+      ${d.docs.map((x) => `<div class="docrow">${x.image ? `<img class="zoom" src="${esc(x.image)}" alt="">` : '<div class="noimgdoc">📄</div>'}<div class="in"><b>${esc(x.type)}</b><div class="muted">${date(x.at)}</div></div></div>`).join('')}
+      <div class="row" style="margin-top:8px"><button class="btn green sm" data-dok="${d.id}">✅ Документы верны</button><button class="btn danger sm" data-dno="${d.id}">Отклонить</button></div></div>`).join('')
+      : '<div class="box muted">Нет документов на проверке</div>'}
+    <h1 style="margin-top:24px">Проверка оплат</h1><p class="muted">Сверьте код и сумму с поступлениями в Mbank Бизнес, затем подтвердите.</p>
     ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><b>${money(p.amount)}</b><span>${st[p.status] || p.status}</span></div>
       <div>${esc(p.userName)} · <a href="tel:${esc(p.userPhone)}">${fmtPhone(p.userPhone)}</a></div>
       <div class="muted">${esc(p.planName)} · комментарий <b>${esc(p.ref)}</b> · ${p.codeAt ? new Date(p.codeAt).toLocaleString('ru-RU') : ''}</div>
       <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">PRO уже включён (авто)</span>' : ''}</div>
       ${p.reason ? `<div class="muted">Причина: ${esc(p.reason)}</div>` : ''}
       ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
+  document.querySelectorAll('[data-dok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/drivers/${b.dataset.dok}/verify`, { method: 'POST' }); toast('Отметка «Документы проверены» поставлена'); pageAdmin(); });
+  document.querySelectorAll('[data-dno]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина (увидит водитель):', 'Документ не читается, загрузите чёткое фото'); if (reason === null) return; await api(`/api/admin/drivers/${b.dataset.dno}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
   document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Подтверждено, PRO включён'); pageAdmin(); });
   document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина отказа (увидит клиент):', 'Оплата с таким кодом не найдена'); if (reason === null) return; await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
 }
