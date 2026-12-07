@@ -195,11 +195,17 @@ const PLANS = [
 const FREE_LIMITS = { listings: 1, offersPerDay: 3, photos: 3 };
 const PRO_LIMITS = { listings: 50, offersPerDay: 1000, photos: 10 };
 const STAT_TYPES = ['view', 'phone', 'call', 'wa'];
+const REQUEST_PHOTOS = 5; // фото к заявке клиента (грунт, мусор, место работ) — бесплатно для всех
+// Водители: категории прав и график работы
+const LICENSES = ['B', 'C', 'CE', 'D', 'Тракторист-машинист', 'Крановщик', 'Машинист экскаватора'];
+const SCHEDULES = ['Полный день', 'Посменно', 'Вахта', 'Разовые работы'];
+const SALARY_UNITS = ['смена', 'день', 'месяц', 'час'];
 
 // ---------- Простая БД в JSON-файле ----------
-let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {} };
+let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [] };
 if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
+db.requests.forEach((r) => (r.photos ||= []));
 let saveTimer = null;
 function save() {
   clearTimeout(saveTimer);
@@ -235,8 +241,26 @@ function ratingOf(userId) {
 const statCounts = (l) => Object.fromEntries(STAT_TYPES.map((t) => [t, l.stats[t].length]));
 function userStats(userId) {
   const sum = { view: 0, phone: 0, call: 0, wa: 0 };
-  db.listings.filter((l) => l.ownerId === userId).forEach((l) => STAT_TYPES.forEach((t) => (sum[t] += l.stats[t].length)));
+  [...db.listings, ...db.drivers].filter((l) => l.ownerId === userId).forEach((l) => STAT_TYPES.forEach((t) => (sum[t] += l.stats[t].length)));
   return sum;
+}
+const newStats = () => Object.fromEntries(STAT_TYPES.map((t) => [t, []]));
+
+// Демо: заявки клиентов с фото и анкеты водителей
+function addDemoRequestsAndDrivers(a, b) {
+  db.requests.push({ id: id(), ownerId: b.id, category: 'dump', city: 'Бишкек', date: 'В субботу, с утра', budget: 6000, description: 'Вывезти строительный мусор после ремонта: битый кирпич и плитка, примерно 2 самосвала. Нужна погрузка.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-waste.jpg'], createdAt: now() - 2 * 3600e3 });
+  db.requests.push({ id: id(), ownerId: b.id, category: 'loader', city: 'Бишкек', date: 'На этой неделе', budget: 4000, description: 'Убрать остатки старого фундамента (бетон, камни) и разровнять площадку под гараж.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-rubble.jpg'], createdAt: now() - 5 * 3600e3 });
+  const drivers = [
+    { name: 'Нурлан (демо)', phone: '+996777100200', city: 'Бишкек', categories: ['excavator', 'loader'], licenses: ['B', 'C', 'Машинист экскаватора'], experience: 12, schedule: 'Полный день', salary: 3500, salaryUnit: 'смена', about: 'Работал на JCB 3CX и Hyundai R210 в строительной компании 8 лет. Траншеи, котлованы, планировка, погрузка. Без аварий, есть рекомендации.' },
+    { name: 'Эрлан (демо)', phone: '+996555300400', city: 'Ош', categories: ['dump', 'mixer'], licenses: ['B', 'C', 'CE'], experience: 7, schedule: 'Посменно', salary: 45000, salaryUnit: 'месяц', about: 'Водитель самосвала Howo и Shacman, возил щебень и песок с карьера. Знаю дороги Оша и области. Готов к переработкам.' },
+    { name: 'Тимур (демо)', phone: '+996700500600', city: 'Каракол', categories: ['crane', 'manipulator'], licenses: ['C', 'Крановщик'], experience: 15, schedule: 'Вахта', salary: 5000, salaryUnit: 'смена', about: 'Крановщик автокрана 25 т (Ивановец, Клинцы). Монтаж ЖБИ, металлоконструкций. Есть удостоверение крановщика, работал на вахте в Кумторе.' },
+  ];
+  drivers.forEach((d, i) => {
+    const u = { id: id(), name: d.name, phone: d.phone, email: '', password: hashPassword('demo123'), createdAt: now() - 30 * 864e5, proUntil: 0 };
+    db.users.push(u);
+    db.drivers.push({ id: id(), ownerId: u.id, ...d, photo: '', active: true, stats: newStats(), createdAt: now() - (i + 1) * 7200e3 });
+  });
+  db.reviews.push({ id: id(), targetId: db.users[db.users.length - 3].id, authorId: a.id, rating: 5, text: 'Демо-отзыв: аккуратно работает на экскаваторе, приехал вовремя.', createdAt: now() - 2 * 864e5 });
 }
 
 // Демо-объявления с фото (фото: Wikimedia Commons, авторы — public/demo/CREDITS.txt)
@@ -263,7 +287,9 @@ if (!db.users.length) {
   db.users.push(demo, demo2);
   addDemoListings(demo, demo2);
   db.demoPhotos = 1;
-  db.requests.push({ id: id(), ownerId: demo2.id, category: 'excavator', city: 'Бишкек', date: 'Завтра, 09:00', budget: 15000, description: 'Нужно выкопать траншею 30 м под водопровод.', phone: demo2.phone, status: 'open', offers: [], createdAt: now() - 3600e3 });
+  db.requests.push({ id: id(), ownerId: demo2.id, category: 'excavator', city: 'Бишкек', date: 'Завтра, 09:00', budget: 15000, description: 'Нужно выкопать траншею 30 м под водопровод.', phone: demo2.phone, status: 'open', offers: [], photos: [], createdAt: now() - 3600e3 });
+  addDemoRequestsAndDrivers(demo, demo2);
+  db.demoDrivers = 1;
   db.reviews.push({ id: id(), targetId: demo.id, authorId: demo2.id, rating: 5, text: 'Демо-отзыв: приехал вовремя, работу сделал быстро.', createdAt: now() - 864e5 });
   save();
 }
@@ -275,6 +301,13 @@ if (!db.demoPhotos) {
     addDemoListings(a, b);
   }
   db.demoPhotos = 1;
+  save();
+}
+// Обновление старой базы: добавить демо-водителей и заявки с фото
+if (!db.demoDrivers) {
+  const a = db.users.find((u) => u.phone === '+996555123456'), b = db.users.find((u) => u.phone === '+996700654321');
+  if (a && b) addDemoRequestsAndDrivers(a, b);
+  db.demoDrivers = 1;
   save();
 }
 
@@ -320,7 +353,7 @@ function listingView(l, withStats) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS }));
 
 // --- Авторизация
 function newSession(u) {
@@ -536,7 +569,8 @@ app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filt
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
-  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now() };
+  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
+    photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   db.requests.push(r); save();
   res.json(requestView(r, req.user));
 });
@@ -556,6 +590,84 @@ app.post('/api/requests/:id/close', requireAuth, (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
   if (!r) return res.status(404).json({ error: 'Не найдено' });
   r.status = 'closed'; save();
+  res.json({ ok: true });
+});
+
+// --- Водители: анкеты водителей и машинистов, поиск по технике, городу и стажу
+function driverView(d, viewer) {
+  const owner = db.users.find((u) => u.id === d.ownerId);
+  const { stats, phone, ...rest } = d;
+  const mine = viewer && viewer.id === d.ownerId;
+  return { ...rest, views: stats.view.length, ownerPro: isPro(owner), rating: ratingOf(d.ownerId), mine, ...(mine ? { stats: statCounts(d), phone } : {}) };
+}
+app.get('/api/drivers', (req, res) => {
+  const { category, city } = req.query;
+  const minExp = Number(req.query.minExp) || 0;
+  const qq = String(req.query.q || '').toLowerCase().trim();
+  const list = db.drivers.filter((d) => d.active && (!category || d.categories.includes(category)) && (!city || d.city === city) && d.experience >= minExp &&
+    (!qq || (d.name + ' ' + d.about + ' ' + d.licenses.join(' ')).toLowerCase().includes(qq)))
+    .map((d) => driverView(d, req.user))
+    .sort((a, b) => (b.ownerPro - a.ownerPro) || (b.rating.avg - a.rating.avg) || (b.experience - a.experience));
+  res.json(list.slice(0, 200));
+});
+app.get('/api/drivers/:id', (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!d) return res.status(404).json({ error: 'Анкета не найдена' });
+  track(d, 'view', req);
+  res.json(driverView(d, req.user));
+});
+app.post('/api/drivers/:id/phone', (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!d) return res.status(404).json({ error: 'Анкета не найдена' });
+  track(d, 'phone', req);
+  res.json({ phone: d.phone });
+});
+app.post('/api/drivers/:id/event', (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (d && ['call', 'wa'].includes(req.body.type)) track(d, req.body.type, req);
+  res.json({ ok: true });
+});
+app.get('/api/my/driver', requireAuth, (req, res) => {
+  const d = db.drivers.find((x) => x.ownerId === req.user.id);
+  res.json(d ? driverView(d, req.user) : null);
+});
+// Создать или обновить свою анкету. Обязательно: город, техника, права, стаж, опыт
+app.post('/api/my/driver', requireAuth, (req, res) => {
+  const b = req.body, u = req.user;
+  const name = String(b.name || u.name).trim().slice(0, 60);
+  const categories = (Array.isArray(b.categories) ? b.categories : []).filter((c) => CATEGORIES.some((x) => x.id === c));
+  const licenses = (Array.isArray(b.licenses) ? b.licenses : []).filter((l) => LICENSES.includes(l));
+  const experience = Math.floor(Number(b.experience));
+  const about = String(b.about || '').trim().slice(0, 1500);
+  if (!name) return res.status(400).json({ error: 'Укажите имя' });
+  if (!CITIES.includes(b.city)) return res.status(400).json({ error: 'Выберите город' });
+  if (!categories.length) return res.status(400).json({ error: 'Отметьте технику, на которой умеете работать' });
+  if (!licenses.length) return res.status(400).json({ error: 'Отметьте категории прав или удостоверения' });
+  if (String(b.experience ?? '').trim() === '' || !(experience >= 0 && experience <= 60)) return res.status(400).json({ error: 'Укажите стаж в годах (от 0 до 60)' });
+  if (about.length < 30) return res.status(400).json({ error: 'Опишите опыт подробнее (не меньше 30 символов): где работали, на какой технике, какие работы' });
+  const fields = {
+    name, city: b.city, categories, licenses, experience, about,
+    schedule: SCHEDULES.includes(b.schedule) ? b.schedule : SCHEDULES[0],
+    salary: Math.max(0, Number(b.salary) || 0), salaryUnit: SALARY_UNITS.includes(b.salaryUnit) ? b.salaryUnit : SALARY_UNITS[0],
+    phone: normPhone(b.phone) || u.phone,
+  };
+  let d = db.drivers.find((x) => x.ownerId === u.id);
+  const photo = b.photo && String(b.photo).startsWith('data:') ? savePhoto(b.photo) : undefined;
+  if (d) Object.assign(d, fields, photo ? { photo } : {}, b.photo === '' ? { photo: '' } : {}, { updatedAt: now() });
+  else db.drivers.push((d = { id: id(), ownerId: u.id, ...fields, photo: photo || '', active: true, stats: newStats(), createdAt: now() }));
+  save();
+  res.json(driverView(d, u));
+});
+app.post('/api/my/driver/toggle', requireAuth, (req, res) => {
+  const d = db.drivers.find((x) => x.ownerId === req.user.id);
+  if (!d) return res.status(404).json({ error: 'Анкета не найдена' });
+  d.active = !d.active; save();
+  res.json({ ok: true, active: d.active });
+});
+app.delete('/api/my/driver', requireAuth, (req, res) => {
+  const i = db.drivers.findIndex((x) => x.ownerId === req.user.id);
+  if (i < 0) return res.status(404).json({ error: 'Анкета не найдена' });
+  db.drivers.splice(i, 1); save();
   res.json({ ok: true });
 });
 

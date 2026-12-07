@@ -105,3 +105,28 @@ a.probar{color:inherit}
 .install .x{border:0;background:none;font-size:16px;color:var(--mut);padding:6px;cursor:pointer}
 /* В приложении: учитываем вырез экрана сверху */
 @media(display-mode:standalone){.top{padding-top:calc(12px + env(safe-area-inset-top))}}
+
+/* Фото в заявках, просмотр на весь экран, выбор фото */
+.rphotos{display:flex;gap:8px;overflow-x:auto;margin:10px 0 4px;scrollbar-width:none}.rphotos::-webkit-scrollbar{display:none}
+.rphotos img{flex:0 0 auto;width:112px;height:84px;object-fit:cover;border-radius:10px;cursor:zoom-in;background:#e5e7eb}
+.lightbox{position:fixed;inset:0;z-index:50;background:#000e;display:flex;align-items:center;justify-content:center;padding:12px}
+.lightbox img{max-width:100%;max-height:100%;border-radius:8px}
+.lightbox button{position:absolute;top:calc(10px + env(safe-area-inset-top));right:12px;background:#fff2;color:#fff;border:0;border-radius:50%;width:40px;height:40px;font-size:20px;cursor:pointer}
+.photos .pv{position:relative}.photos .pv button{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:0;background:#111827;color:#fff;font-size:12px;cursor:pointer;line-height:22px;padding:0}
+.hint{font-size:13px;color:var(--mut);margin:0 0 8px}.hint .ok{color:var(--ok)}
+
+/* Подать: три вкладки */
+.seg3 button{font-size:13px;padding:10px 4px}
+
+/* Водители */
+.dcard{display:flex;gap:12px;background:#fff;border-radius:var(--r);padding:12px;margin-bottom:10px;box-shadow:0 1px 3px #0000000f}
+.dcard.pro{outline:2px solid var(--acc)}
+.dcard .in{flex:1;min-width:0}.dcard .nm{font-size:16px}.dcard .exp{font-size:14px;margin:2px 0}
+.dcard .cats1{font-size:13px;margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dava{flex:0 0 auto;width:56px;height:56px;border-radius:50%;background:#fef3c7 center/cover;display:flex;align-items:center;justify-content:center;font-size:28px}
+.dava.big{width:76px;height:76px;font-size:38px}
+.dinfo{display:flex;gap:8px;margin:14px 0 4px}.dinfo div{flex:1;background:#f9fafb;border-radius:10px;padding:8px 10px}
+.dinfo span{display:block;font-size:12px;color:var(--mut)}.dinfo b{font-size:14px}
+h3{font-size:15px;margin:14px 0 6px}
+.pick{display:flex;flex-wrap:wrap;gap:6px}.pick .chip{font-size:13px;padding:7px 12px}
+@media(min-width:768px){#dl{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}}

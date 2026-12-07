@@ -37,6 +37,31 @@ const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` 
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
 const needLogin = (back) => { toast('Сначала войдите или зарегистрируйтесь'); sessionStorage.setItem('back', back); location.hash = '#/profile'; };
+// Фото: миниатюры, просмотр на весь экран, выбор файлов
+const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
+document.addEventListener('click', (e) => {
+  const img = e.target.closest('img.zoom');
+  if (!img) return;
+  e.preventDefault();
+  const box = document.createElement('div'); box.className = 'lightbox';
+  box.innerHTML = `<img src="${esc(img.src)}" alt=""><button aria-label="Закрыть">✕</button>`;
+  box.onclick = () => box.remove();
+  document.body.appendChild(box);
+});
+function bindPhotoPicker(boxId, inputId, photos, max, limitMsg) {
+  const box = document.getElementById(boxId);
+  const draw = () => {
+    box.querySelectorAll('.pv').forEach((x) => x.remove());
+    box.insertAdjacentHTML('afterbegin', photos.map((p, i) => `<div class="pv"><img src="${p}"><button type="button" data-rm="${i}" aria-label="Убрать фото">✕</button></div>`).join(''));
+    box.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { photos.splice(+b.dataset.rm, 1); draw(); });
+    box.querySelector('.add').style.display = photos.length >= max ? 'none' : '';
+  };
+  document.getElementById(inputId).onchange = async (e) => {
+    for (const f of [...e.target.files]) { if (photos.length >= max) { toast(limitMsg || `Максимум ${max} фото`); break; } photos.push(await resize(f)); }
+    e.target.value = ''; draw();
+  };
+  draw();
+}
 const statsHtml = (s) => `<div class="stats"><div><b>${s.view}</b><span>👁 смотрели</span></div><div><b>${s.phone}</b><span>📱 открыли номер</span></div><div><b>${s.call}</b><span>📞 позвонили</span></div><div><b>${s.wa}</b><span>💬 написали</span></div></div>`;
 
 // ---------- Пароль: показать/скрыть, подсказки, подтверждение ----------
@@ -179,7 +204,7 @@ function reqHtml(r) {
   else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
   else action = `<form class="offer-f row" data-id="${r.id}" style="margin-top:10px"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></form>`;
   return `<div class="req"><div class="hd"><b>${c.icon} ${esc(c.name)}</b><span class="muted">${ago(r.createdAt)}</span></div>
-    <div class="desc">${esc(r.description)}</div>
+    <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
     <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}</div>
     <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
@@ -195,10 +220,11 @@ function bindOffers(reload) {
 
 async function pageNew(params) {
   if (!ME) return needLogin('#/new');
-  if (params.get('t')) state.newTab = params.get('t') === 'request' ? 'request' : 'listing';
+  if (params.get('t')) state.newTab = ['request', 'driver'].includes(params.get('t')) ? params.get('t') : 'listing';
   const t = state.newTab;
   const city = state.city || META.cities[0];
-  let html = `<h1>Подать</h1><div class="seg"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">У меня есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Мне нужна техника</button></div>`;
+  let html = `<h1>Подать</h1><div class="seg seg3"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">Есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Нужна техника</button><button data-t="driver" class="${t === 'driver' ? 'on' : ''}">Я водитель</button></div>`;
+  if (t === 'driver') return pageDriverForm(html, city);
   if (t === 'listing') {
     const left = ME.limits.listings - ME.usage.listings;
     if (!ME.user.pro) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
@@ -220,6 +246,9 @@ async function pageNew(params) {
       <div class="row"><div><label>Какая техника *</label><select name="category">${opts(META.categories, '')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
       <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
+      <label>Фото места работ (до ${META.requestPhotos})</label>
+      <p class="hint">📸 Сфотографируйте грунт, мусор, место, где копать, или материал. Так исполнители заранее увидят объём работ и назовут точную цену.</p>
+      <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
       <label>Телефон</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
       <br><button class="btn">Отправить заявку</button></form>`;
   }
@@ -243,13 +272,131 @@ async function pageNew(params) {
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
     };
   } else {
+    const photos = [];
+    bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
     document.getElementById('rf').onsubmit = async (e) => {
-      e.preventDefault(); const f = e.target;
-      try { await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; }
-      catch (err) { handleErr(err); }
+      e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Отправляем…';
+      try { await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; }
+      catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
 }
+// ---------- Водители ----------
+const EXP_OPTS = [{ id: '', name: 'Любой стаж' }, { id: '1', name: 'Стаж от 1 года' }, { id: '3', name: 'от 3 лет' }, { id: '5', name: 'от 5 лет' }, { id: '10', name: 'от 10 лет' }];
+const years = (n) => n === 0 ? 'менее года' : `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет'}`;
+const avatar = (d, cls = 'dava') => d.photo ? `<div class="${cls}" style="background-image:url('${esc(d.photo)}')"></div>` : `<div class="${cls}">👷</div>`;
+const salaryText = (d) => d.salary ? `${money(d.salary)} <span class="muted">/ ${esc(d.salaryUnit)}</span>` : 'Оплата договорная';
+
+function driverCard(d) {
+  return `<a class="dcard ${d.ownerPro ? 'pro' : ''}" href="#/driver/${d.id}">
+    ${avatar(d)}
+    <div class="in"><div class="nm"><b>${esc(d.name)}</b>${d.ownerPro ? ' <span class="badge">⭐ PRO</span>' : ''}</div>
+      <div class="exp">Стаж: <b>${years(d.experience)}</b> · 📍 ${esc(d.city)}</div>
+      <div class="muted cats1">${d.categories.map((c) => cat(c).icon + ' ' + esc(cat(c).name)).join(', ')}</div>
+      <div>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</div>
+      <div class="price" style="font-size:15px">${salaryText(d)}</div>
+      ${d.rating.count ? `<div class="rating sm"><span class="stars">★</span> ${d.rating.avg.toFixed(1)} <span class="muted">(${d.rating.count})</span></div>` : ''}</div></a>`;
+}
+
+async function pageDrivers() {
+  state.minExp ??= '';
+  $app.innerHTML = `
+    <div class="hero"><h1>👷 Водители и машинисты</h1><p>Ищете водителя самосвала, машиниста экскаватора или крановщика? Смотрите стаж, опыт и отзывы — звоните напрямую.</p>
+    <a class="btn" href="#/new?t=driver">+ Я водитель — добавить анкету</a></div>
+    <div class="filters"><select id="dc">${opts(META.categories, state.category, 'Вся техника')}</select><select id="dcity">${opts(META.cities, state.city, 'Все города')}</select><select id="dexp">${opts(EXP_OPTS, state.minExp)}</select></div>
+    <div id="dl"><div class="muted">Загрузка…</div></div>`;
+  const reload = async () => {
+    const list = await api('/api/drivers?' + new URLSearchParams({ category: state.category, city: state.city, minExp: state.minExp }));
+    document.getElementById('dl').innerHTML = list.length ? list.map(driverCard).join('')
+      : '<div class="empty"><div>👷</div>Пока нет водителей по этим условиям.<br>Попробуйте другой город или стаж.</div>';
+  };
+  document.getElementById('dc').onchange = (e) => { state.category = e.target.value; reload(); };
+  document.getElementById('dcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
+  document.getElementById('dexp').onchange = (e) => { state.minExp = e.target.value; reload(); };
+  reload();
+}
+
+async function pageDriver(id) {
+  const d = await api('/api/drivers/' + id);
+  const msg = `Здравствуйте! Нашёл вашу анкету водителя на Spetstehnika.kg`;
+  $app.innerHTML = `
+    <div class="box">
+      <div style="display:flex;gap:14px;align-items:center">${avatar(d, 'dava big')}
+        <div><h1 style="margin:0">${esc(d.name)}</h1>${d.ownerPro ? '<span class="badge">⭐ PRO</span> ' : ''}${d.active ? '' : '<span class="tag">Анкета скрыта</span>'}
+        <div>${ratingHtml(d.rating)}</div><div class="muted">📍 ${esc(d.city)}</div></div></div>
+      <div class="dinfo">
+        <div><span>Стаж</span><b>${years(d.experience)}</b></div>
+        <div><span>График</span><b>${esc(d.schedule)}</b></div>
+        <div><span>Оплата</span><b>${salaryText(d)}</b></div>
+      </div>
+      <h3>Права и удостоверения</h3><p>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</p>
+      <h3>Техника</h3><p>${d.categories.map((c) => `<span class="tag">${cat(c).icon} ${esc(cat(c).name)}</span>`).join('')}</p>
+      <h3>Опыт работы</h3><div class="desc">${esc(d.about)}</div>
+      <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>
+    </div>
+    <a class="box seller" href="#/user/${d.ownerId}"><div class="ava">⭐</div><div style="flex:1"><b>Отзывы о водителе</b><div>${ratingHtml(d.rating)}</div></div><span class="muted">Открыть ›</span></a>
+    ${d.mine ? `<div class="box"><b>Статистика анкеты</b>${statsHtml(d.stats)}<a class="btn ghost" href="#/new?t=driver" style="margin-top:10px">✏️ Изменить анкету</a></div>` : ''}
+    <div class="sticky-call" id="call"><button class="btn green" id="show">📞 Показать номер</button></div>`;
+  document.getElementById('show').onclick = async () => {
+    try {
+      const { phone } = await api(`/api/drivers/${d.id}/phone`, { method: 'POST' });
+      document.getElementById('call').innerHTML = `<a class="btn green" id="tel" href="tel:${esc(phone)}">📞 ${fmtPhone(phone)}</a><a class="btn wa" id="wa" target="_blank" rel="noopener" href="${waLink(phone, msg)}" style="flex:0 0 auto;width:auto">WhatsApp</a>`;
+      document.getElementById('tel').onclick = () => ping(`/api/drivers/${d.id}/event`, { type: 'call' });
+      document.getElementById('wa').onclick = () => ping(`/api/drivers/${d.id}/event`, { type: 'wa' });
+    } catch (e) { toast(e.message); }
+  };
+}
+
+// Анкета водителя: стаж, опыт, права и техника — обязательны
+async function pageDriverForm(head, city) {
+  const d = await api('/api/my/driver');
+  const sel = { categories: new Set(d?.categories || []), licenses: new Set(d?.licenses || []) };
+  const chips = (key, items) => `<div class="pick" data-key="${key}">${items.map((x) => { const v = x.id ?? x; return `<span class="chip ${sel[key].has(v) ? 'on' : ''}" data-v="${esc(v)}">${x.icon ? x.icon + ' ' : ''}${esc(x.name ?? x)}</span>`; }).join('')}</div>`;
+  $app.innerHTML = head + `<form id="df" class="box">
+    <div class="probar" style="margin-top:0"><span>📋 <b>Требования к анкете:</b> укажите стаж, опишите опыт, отметьте права и технику. Заказчики видят анкету и звонят вам напрямую — бесплатно.</span></div>
+    ${d ? `<p class="muted">У вас уже есть анкета — здесь можно её изменить. ${d.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}</p>` : ''}
+    <label>Имя *</label><input name="name" maxlength="60" value="${esc(d?.name || ME.user.name)}" required>
+    <label>Город *</label><select name="city">${opts(META.cities, d?.city || city)}</select>
+    <label>На какой технике работаете *</label>${chips('categories', META.categories)}
+    <label>Права и удостоверения *</label>${chips('licenses', META.licenses)}
+    <label>Стаж, лет *</label><input name="experience" type="number" inputmode="numeric" min="0" max="60" value="${d ? d.experience : ''}" placeholder="Например: 5" required>
+    <label>Опыт работы *</label><textarea name="about" maxlength="1500" required placeholder="Где и сколько работали, на какой технике (марки), какие работы выполняли. Например: 5 лет на JCB 3CX в стройкомпании — траншеи, котлованы, погрузка">${esc(d?.about || '')}</textarea>
+    <div class="hint" id="aboutHint"></div>
+    <label>График работы</label><select name="schedule">${opts(META.schedules, d?.schedule)}</select>
+    <label>Желаемая оплата, сом</label>
+    <div class="row"><input name="salary" type="number" inputmode="numeric" value="${d?.salary || ''}" placeholder="Договорная">
+      <select name="salaryUnit" style="flex:0 0 120px">${opts(META.salaryUnits.map((u) => ({ id: u, name: 'за ' + u })), d?.salaryUnit)}</select></div>
+    <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(d?.phone || ME.user.phone)}">
+    <label>Ваше фото (необязательно)</label>
+    <div class="photos" id="dph"><label class="add">＋<input type="file" accept="image/*" hidden id="dpf"></label></div>
+    <br><button class="btn">${d ? 'Сохранить анкету' : 'Опубликовать анкету'}</button></form>`;
+  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(null, '', '#/new'); pageNew(new URLSearchParams()); });
+  document.querySelectorAll('.pick .chip').forEach((c) => c.onclick = () => {
+    const set = sel[c.parentElement.dataset.key];
+    set.has(c.dataset.v) ? set.delete(c.dataset.v) : set.add(c.dataset.v);
+    c.classList.toggle('on');
+  });
+  const f = document.getElementById('df');
+  const hint = () => { const n = f.about.value.trim().length; document.getElementById('aboutHint').innerHTML = n >= 30 ? '<span class="ok">✓ Хорошо</span>' : `Ещё минимум ${30 - n} символов`; };
+  f.about.oninput = hint; hint();
+  const photo = d?.photo ? [d.photo] : [];
+  const initial = photo[0];
+  bindPhotoPicker('dph', 'dpf', photo, 1, 'Можно одно фото');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!sel.categories.size) return toast('Отметьте технику, на которой работаете');
+    if (!sel.licenses.size) return toast('Отметьте права или удостоверения');
+    const btn = f.querySelector('button.btn:not([type])'); btn.disabled = true;
+    try {
+      const body = { name: f.name.value, city: f.city.value, categories: [...sel.categories], licenses: [...sel.licenses], experience: f.experience.value, about: f.about.value, schedule: f.schedule.value, salary: f.salary.value, salaryUnit: f.salaryUnit.value, phone: f.phone.value };
+      if (photo[0] !== initial) body.photo = photo[0] || '';
+      const r = await api('/api/my/driver', { method: 'POST', body });
+      toast(d ? 'Анкета сохранена' : 'Анкета опубликована! Заказчики уже могут вам звонить');
+      location.hash = '#/driver/' + r.id;
+    } catch (err) { handleErr(err); btn.disabled = false; }
+  };
+}
+
 // Сжатие фото на телефоне перед загрузкой
 function resize(file) {
   return new Promise((ok) => {
@@ -330,7 +477,7 @@ async function pagePay(id) {
 
 async function pageProfile() {
   if (!ME) return pageAuth();
-  const [listings, reqs] = await Promise.all([api('/api/my/listings'), api('/api/my/requests')]);
+  const [listings, reqs, drv] = await Promise.all([api('/api/my/listings'), api('/api/my/requests'), api('/api/my/driver')]);
   const u = ME.user, lp = ME.lastPayment;
   $app.innerHTML = `
     <div class="box" style="display:flex;align-items:center;gap:12px">
@@ -351,9 +498,18 @@ async function pageProfile() {
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
       <button class="btn sm ghost" data-toggle="${l.id}">${l.active ? 'Снять' : 'Вернуть'}</button>
       <button class="btn sm danger" data-del="${l.id}">✕</button></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
+    <h2>Анкета водителя</h2>
+    <div class="box">${drv ? `<div class="mylist" style="border:0;padding:0">
+      <a href="#/driver/${drv.id}">${avatar(drv, 'dava')}</a>
+      <div class="in"><div class="ttl">${esc(drv.name)} · стаж ${years(drv.experience)}</div><div class="muted">${drv.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}</div>
+        <div class="muted" style="font-size:12px">👁 ${drv.stats.view} · 📱 ${drv.stats.phone} · 📞 ${drv.stats.call} · 💬 ${drv.stats.wa}</div></div>
+      <a class="btn sm ghost" href="#/new?t=driver">✏️</a>
+      <button class="btn sm ghost" id="drvToggle">${drv.active ? 'Скрыть' : 'Показать'}</button>
+      <button class="btn sm danger" id="drvDel">✕</button></div>`
+      : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
     ${reqs.length ? reqs.map((r) => `<div class="req"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
-      <div class="desc">${esc(r.description)}</div>
+      <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
@@ -367,6 +523,8 @@ async function pageProfile() {
   act('[data-toggle]', (b) => api(`/api/listings/${b.dataset.toggle}/toggle`, { method: 'POST' }));
   act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
   act('[data-close]', (b) => api(`/api/requests/${b.dataset.close}/close`, { method: 'POST' }));
+  act('#drvToggle', () => api('/api/my/driver/toggle', { method: 'POST' }));
+  act('#drvDel', () => confirm('Удалить анкету водителя?') ? api('/api/my/driver', { method: 'DELETE' }) : Promise.resolve());
 }
 
 function afterLogin(r) {
@@ -501,11 +659,11 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', pro: 'pro', pay: 'pro', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, new: () => pageNew(params), pro: pagePro, pay: () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), new: () => pageNew(params), pro: pagePro, pay: () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
