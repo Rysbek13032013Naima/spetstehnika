@@ -1,0 +1,515 @@
+// Spetstehnika.kg — клиентская часть (без фреймворков)
+const $app = document.getElementById('app');
+let META = null, ME = null;
+const state = { q: '', category: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
+const cat = (id) => META.categories.find((c) => c.id === id) || { name: id, icon: '⚙️' };
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m || 1} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : `${Math.round(m / 1440)} дн назад`; };
+const date = (t) => new Date(t).toLocaleDateString('ru-RU');
+const token = () => localStorage.getItem('token');
+const visitor = (() => { let v = localStorage.getItem('visitor'); if (!v) { v = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('visitor', v); } return v; })();
+const stars = (avg) => '★★★★★'.slice(0, Math.round(avg)) + '☆☆☆☆☆'.slice(0, 5 - Math.round(avg));
+const ratingHtml = (r, small) => r && r.count ? `<span class="rating ${small ? 'sm' : ''}"><span class="stars">${stars(r.avg)}</span> ${r.avg.toFixed(1)} <span class="muted">(${r.count})</span></span>` : `<span class="muted" style="font-size:13px">Нет отзывов</span>`;
+
+function toast(msg, ms = 3000) {
+  const t = document.getElementById('toast');
+  t.innerHTML = `<div>${esc(msg)}</div>`;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.innerHTML = ''), ms);
+}
+async function api(url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Visitor': visitor, ...(token() ? { Authorization: 'Bearer ' + token() } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(data.error || 'Ошибка'); e.needPro = data.needPro; e.status = r.status; throw e; }
+  return data;
+}
+const ping = (url, body) => fetch(url, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Visitor': visitor, ...(token() ? { Authorization: 'Bearer ' + token() } : {}) }, body: JSON.stringify(body) }).catch(() => {});
+async function loadMe() {
+  if (!token()) return (ME = null);
+  try { ME = await api('/api/me'); } catch (e) { if (e.status === 401) localStorage.removeItem('token'); ME = null; }
+}
+function handleErr(e) {
+  if (e.needPro) { if (confirm(e.message + '\n\nПерейти к тарифам PRO?')) location.hash = '#/pro'; }
+  else toast(e.message);
+}
+const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
+const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
+const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
+const needLogin = (back) => { toast('Сначала войдите или зарегистрируйтесь'); sessionStorage.setItem('back', back); location.hash = '#/profile'; };
+const statsHtml = (s) => `<div class="stats"><div><b>${s.view}</b><span>👁 смотрели</span></div><div><b>${s.phone}</b><span>📱 открыли номер</span></div><div><b>${s.call}</b><span>📞 позвонили</span></div><div><b>${s.wa}</b><span>💬 написали</span></div></div>`;
+
+// ---------- Пароль: показать/скрыть, подсказки, подтверждение ----------
+const PW_RULES = [[(p) => p.length >= 6, 'Не короче 6 символов'], [(p) => /[a-zA-Zа-яА-ЯёЁ]/.test(p), 'Хотя бы одна буква'], [(p) => /\d/.test(p), 'Хотя бы одна цифра']];
+const pwField = (name, ph, ac) => `<div class="pw"><input name="${name}" type="password" placeholder="${ph}" autocomplete="${ac}" required><button type="button" class="eye" aria-label="Показать пароль">👁</button></div>`;
+function bindEyes() {
+  document.querySelectorAll('.eye').forEach((b) => b.onclick = () => { const i = b.previousElementSibling, show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '🙈' : '👁'; b.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль'); });
+}
+function bindPwHints(f) {
+  const box = f.querySelector('.hints');
+  const upd = () => {
+    const p = f.password.value, p2 = f.password2.value;
+    box.innerHTML = PW_RULES.map(([fn, t]) => `<div class="${fn(p) ? 'ok' : ''}">${fn(p) ? '✓' : '○'} ${t}</div>`).join('') +
+      (p2 ? `<div class="${p === p2 ? 'ok' : 'bad'}">${p === p2 ? '✓ Пароли совпадают' : '✕ Пароли не совпадают'}</div>` : '');
+  };
+  f.password.addEventListener('input', upd); f.password2.addEventListener('input', upd); upd();
+}
+const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
+
+// ---------- Карточка объявления ----------
+function cardHtml(l) {
+  const c = cat(l.category);
+  const ph = l.photos?.[0] ? `style="background-image:url('${esc(l.photos[0])}')"` : '';
+  return `<a class="card ${l.ownerPro ? 'pro' : ''}" href="#/listing/${l.id}">
+    <div class="ph" ${ph}>${l.photos?.[0] ? '' : c.icon}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}</div>
+    <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
+    <div class="ttl">${esc(l.title)}</div>
+    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
+    ${l.ownerRating?.count ? `<div class="rating sm" style="margin-top:4px"><span class="stars">★</span> ${l.ownerRating.avg.toFixed(1)} <span class="muted">(${l.ownerRating.count})</span></div>` : ''}</div></a>`;
+}
+
+// ---------- Страницы ----------
+async function pageHome() {
+  $app.innerHTML = `<div id="installSlot"></div>
+    <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button></form>
+    <div class="cats">${[{ id: '', name: 'Все', icon: '' }, ...META.categories].map((c) => `<span class="chip ${state.category === c.id ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>
+    <div class="filters">
+      <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
+      <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
+      <select id="sort">${opts([{ id: 'new', name: 'Новые' }, { id: 'cheap', name: 'Дешевле' }, { id: 'expensive', name: 'Дороже' }, { id: 'rating', name: 'По рейтингу' }], state.sort)}</select>
+    </div>
+    <div id="list" class="grid"><div class="muted">Загрузка…</div></div>`;
+  const reload = async () => {
+    const p = new URLSearchParams({ q: state.q, category: state.category, city: state.city, deal: state.deal, sort: state.sort });
+    const list = await api('/api/listings?' + p);
+    document.getElementById('list').innerHTML = list.length ? list.map(cardHtml).join('')
+      : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
+  };
+  document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = document.getElementById('q').value; reload(); };
+  document.querySelectorAll('.chip').forEach((ch) => ch.onclick = () => { state.category = ch.dataset.c; document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === ch)); reload(); });
+  ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
+  renderInstall();
+  reload();
+}
+
+async function pageListing(id) {
+  const l = await api('/api/listings/' + id);
+  const c = cat(l.category);
+  const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg">${c.icon}</div>`;
+  const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spetstehnika.kg`;
+  $app.innerHTML = `
+    <div class="box">
+      <div class="gallery">${gal}</div>
+      <h1 style="margin-top:8px">${esc(l.title)}</h1>
+      <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
+      <p><span class="tag">${c.icon} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>
+      <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
+      <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>
+    </div>
+    <a class="box seller" href="#/user/${l.ownerId}">
+      <div class="ava">👤</div>
+      <div style="flex:1"><b>${esc(l.ownerName)}</b> ${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}<div>${ratingHtml(l.ownerRating)}</div></div>
+      <span class="muted">Отзывы ›</span></a>
+    ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}</div>` : ''}
+    <div class="sticky-call" id="call"><button class="btn green" id="show">📞 Показать номер</button></div>`;
+  document.getElementById('show').onclick = async () => {
+    try {
+      const { phone } = await api(`/api/listings/${l.id}/phone`, { method: 'POST' });
+      document.getElementById('call').innerHTML = `<a class="btn green" id="tel" href="tel:${esc(phone)}">📞 ${fmtPhone(phone)}</a><a class="btn wa" id="wa" target="_blank" rel="noopener" href="${waLink(phone, msg)}" style="flex:0 0 auto;width:auto">WhatsApp</a>`;
+      document.getElementById('tel').onclick = () => ping(`/api/listings/${l.id}/event`, { type: 'call' });
+      document.getElementById('wa').onclick = () => ping(`/api/listings/${l.id}/event`, { type: 'wa' });
+    } catch (e) { toast(e.message); }
+  };
+}
+
+async function pageUser(id) {
+  const u = await api('/api/users/' + id);
+  const canReview = ME && ME.user.id !== u.id;
+  const myReview = u.reviews.find((r) => r.mine);
+  $app.innerHTML = `
+    <div class="box" style="text-align:center">
+      <div style="font-size:56px">👤</div>
+      <h1 style="margin:4px 0">${esc(u.name)} ${u.pro ? '<span class="badge">⭐ PRO</span>' : ''}</h1>
+      <div class="big-rating">${u.rating.count ? `<span class="stars">${stars(u.rating.avg)}</span> <b>${u.rating.avg.toFixed(1)}</b> <span class="muted">· ${u.rating.count} отзыв(ов)</span>` : '<span class="muted">Пока нет отзывов</span>'}</div>
+      <p class="muted">На Spetstehnika.kg с ${date(u.createdAt)}</p>
+      ${statsHtml(u.stats)}
+    </div>
+    ${canReview ? `<form class="box" id="rvf"><b>${myReview ? 'Изменить ваш отзыв' : 'Оставить отзыв'}</b>
+      <div class="star-pick" id="sp">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')}</div>
+      <textarea name="text" placeholder="Как прошла работа? Приехал вовремя, качество, цена…">${esc(myReview?.text || '')}</textarea>
+      <br><button class="btn" style="margin-top:8px">Отправить отзыв</button></form>`
+      : !ME ? `<div class="box muted">Чтобы оставить отзыв, <a href="#/profile" style="color:var(--acc2)" onclick="sessionStorage.setItem('back','#/user/${u.id}')">войдите</a></div>` : ''}
+    <h2>Отзывы</h2>
+    ${u.reviews.length ? u.reviews.map((r) => `<div class="box review"><div class="hd"><b>${esc(r.authorName)}</b><span class="stars">${stars(r.rating)}</span></div>
+      ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || ME?.user.admin ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
+    <h2>Объявления (${u.listings.length})</h2><div class="grid">${u.listings.map(cardHtml).join('') || '<div class="muted">Нет активных объявлений</div>'}</div>`;
+  if (canReview) {
+    let rating = myReview?.rating || 0;
+    const paint = () => document.querySelectorAll('#sp button').forEach((b) => b.classList.toggle('on', +b.dataset.n <= rating));
+    document.querySelectorAll('#sp button').forEach((b) => b.onclick = () => { rating = +b.dataset.n; paint(); });
+    paint();
+    document.getElementById('rvf').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!rating) return toast('Поставьте оценку — нажмите на звёзды');
+      try { await api(`/api/users/${u.id}/reviews`, { method: 'POST', body: { rating, text: e.target.text.value } }); toast('Спасибо за отзыв!'); pageUser(u.id); } catch (err) { toast(err.message); }
+    };
+  }
+  document.querySelectorAll('[data-delrv]').forEach((a) => a.onclick = async (e) => { e.preventDefault(); if (confirm('Удалить отзыв?')) { await api('/api/reviews/' + a.dataset.delrv, { method: 'DELETE' }); pageUser(u.id); } });
+}
+
+async function pageRequests() {
+  $app.innerHTML = `
+    <div class="hero"><h1>Заявки клиентов</h1><p>Клиент пишет, что нужно, и свою цену. Владельцы техники откликаются со своим предложением.</p>
+    <a class="btn" href="#/new?t=request">+ Оставить заявку</a></div>
+    <div class="filters"><select id="rc">${opts(META.categories, state.category, 'Вся техника')}</select><select id="rcity">${opts(META.cities, state.city, 'Все города')}</select></div>
+    <div id="rl"><div class="muted">Загрузка…</div></div>`;
+  const reload = async () => {
+    const list = await api('/api/requests?' + new URLSearchParams({ category: state.category, city: state.city }));
+    document.getElementById('rl').innerHTML = list.length ? list.map(reqHtml).join('') : '<div class="empty"><div>📋</div>Пока нет открытых заявок</div>';
+    bindOffers(reload);
+  };
+  document.getElementById('rc').onchange = (e) => { state.category = e.target.value; reload(); };
+  document.getElementById('rcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
+  reload();
+}
+function reqHtml(r) {
+  const c = cat(r.category);
+  let action = '';
+  if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
+  else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
+  else action = `<form class="offer-f row" data-id="${r.id}" style="margin-top:10px"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></form>`;
+  return `<div class="req"><div class="hd"><b>${c.icon} ${esc(c.name)}</b><span class="muted">${ago(r.createdAt)}</span></div>
+    <div class="desc">${esc(r.description)}</div>
+    <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
+    <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}</div>
+    <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
+}
+function bindOffers(reload) {
+  document.querySelectorAll('.offer-f').forEach((f) => f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!ME) return needLogin('#/requests');
+    try { await api(`/api/requests/${f.dataset.id}/offers`, { method: 'POST', body: { price: f.price.value } }); toast('Отклик отправлен! Теперь можно позвонить клиенту'); reload(); await loadMe(); }
+    catch (err) { handleErr(err); }
+  });
+}
+
+async function pageNew(params) {
+  if (!ME) return needLogin('#/new');
+  if (params.get('t')) state.newTab = params.get('t') === 'request' ? 'request' : 'listing';
+  const t = state.newTab;
+  const city = state.city || META.cities[0];
+  let html = `<h1>Подать</h1><div class="seg"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">У меня есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Мне нужна техника</button></div>`;
+  if (t === 'listing') {
+    const left = ME.limits.listings - ME.usage.listings;
+    if (!ME.user.pro) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
+    html += `<form id="lf" class="box">
+      <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
+      <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
+      <div class="row"><div><label>Техника *</label><select name="category">${opts(META.categories, '')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
+      <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
+      <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>
+      <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
+      <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
+      <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
+      ${left <= 0 ? '<p class="muted">Лимит объявлений исчерпан. <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или снимите старое объявление в профиле.</p>' : ''}
+    </form>`;
+  } else {
+    html += `<form id="rf" class="box">
+      <p class="muted" style="margin-top:0">Опишите задачу и предложите цену — владельцы техники откликнутся, вы выберете лучшее предложение.</p>
+      <div class="row"><div><label>Какая техника *</label><select name="category">${opts(META.categories, '')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
+      <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
+      <label>Телефон</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
+      <br><button class="btn">Отправить заявку</button></form>`;
+  }
+  $app.innerHTML = html;
+  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(null, '', '#/new'); pageNew(new URLSearchParams()); });
+
+  if (t === 'listing') {
+    let deal = 'rent', photos = [];
+    document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
+    document.getElementById('pf').onchange = async (e) => {
+      for (const f of [...e.target.files]) { if (photos.length >= ME.limits.photos) { toast(`Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)')); break; } photos.push(await resize(f)); }
+      document.querySelectorAll('#ph img').forEach((i) => i.remove());
+      document.getElementById('ph').insertAdjacentHTML('afterbegin', photos.map((p) => `<img src="${p}">`).join(''));
+      e.target.value = '';
+    };
+    document.getElementById('lf').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
+      try {
+        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
+        toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
+      } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
+    };
+  } else {
+    document.getElementById('rf').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target;
+      try { await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; }
+      catch (err) { handleErr(err); }
+    };
+  }
+}
+// Сжатие фото на телефоне перед загрузкой
+function resize(file) {
+  return new Promise((ok) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = img.width * k; c.height = img.height * k;
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); ok(c.toDataURL('image/jpeg', 0.82));
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+async function pagePro() {
+  const pro = ME?.user.pro;
+  $app.innerHTML = `
+    <div class="hero"><h1>⭐ Spetstehnika.kg PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
+    ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
+    <div class="plans">${META.plans.map((p) => `<div class="plan ${p.badge ? 'best' : ''}">${p.badge ? `<span class="badge">${p.badge}</span>` : ''}
+      <b>${esc(p.name)}</b><div class="sum">${money(p.price)}</div><div class="muted" style="margin:-8px 0 12px">${Math.round(p.price / p.months)} сом в месяц</div>
+      <button class="btn ${p.badge ? '' : 'ghost'}" data-plan="${p.id}">${pro ? 'Продлить' : 'Подключить'}</button></div>`).join('')}</div>
+    <p class="muted" style="text-align:center">Оплата по QR: <b>Mbank</b> или любой банк КР (ELQR)</p>
+    <h2>Что даёт PRO</h2>
+    <div class="box"><table class="compare">
+      <tr><td></td><td><b>Бесплатно</b></td><td><b>PRO</b></td></tr>
+      <tr><td>Активных объявлений</td><td>${META.free.listings}</td><td>до ${META.pro.listings}</td></tr>
+      <tr><td>Фото в объявлении</td><td>${META.free.photos}</td><td>${META.pro.photos}</td></tr>
+      <tr><td>Откликов на заявки в день</td><td>${META.free.offersPerDay}</td><td>∞</td></tr>
+      <tr><td>Объявления выше в поиске</td><td>—</td><td>✅</td></tr>
+      <tr><td>Значок ⭐ PRO</td><td>—</td><td>✅</td></tr>
+    </table></div>
+    <p class="muted">Клиенты пользуются площадкой бесплатно: поиск, звонки и заявки без ограничений.</p>`;
+  document.querySelectorAll('[data-plan]').forEach((b) => b.onclick = async () => {
+    if (!ME) return needLogin('#/pro');
+    try { const r = await api('/api/payments/create', { method: 'POST', body: { planId: b.dataset.plan } }); location.hash = '#/pay/' + r.paymentId; }
+    catch (err) { handleErr(err); }
+  });
+}
+
+// Оплата через Mbank QR + ввод кода оплаты от банка
+async function pagePay(id) {
+  if (!ME) return needLogin('#/pay/' + id);
+  const p = await api('/api/payments/' + id);
+  const m = p.mbank;
+  let body;
+  if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>PRO активен до <b>${date(ME.user.proUntil)}</b></p><a class="btn" href="#/profile">В профиль</a></div>`;
+  else if (p.status === 'review') body = `<div class="box center"><div style="font-size:56px">⏳</div><h1>Проверяем оплату</h1>
+      <p>Код <b>${esc(p.code)}</b> получен. Сверяем с поступлением в Mbank — обычно до 30 минут. Страница обновится сама.</p>
+      ${ME.user.pro ? `<p class="muted">PRO уже включён до ${date(ME.user.proUntil)}</p>` : ''}<a class="btn ghost" href="#/profile">В профиль</a></div>`;
+  else body = `
+    ${p.status === 'rejected' ? `<div class="probar" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(p.reason)}. Проверьте код и отправьте снова.</div>` : ''}
+    <div class="box center">
+      <div class="muted">${esc(p.planName)}</div>
+      <div class="sum-big">${money(p.amount)}</div>
+      ${m.qr ? `<img class="qr" src="${m.qr}" alt="QR Mbank"><button type="button" class="btn ghost sm" id="saveQr" style="margin-top:8px">⬇ Сохранить / отправить в Mbank</button>`
+        : `<div class="qr noqr">QR Mbank<br><small>Перевод по номеру</small></div>`}
+      <p style="margin:12px 0 0">Получатель: <b>${esc(m.name)}</b><br>Номер Mbank: <b>${esc(m.phone)}</b></p>
+    </div>
+    <div class="box"><b>Как оплатить</b><ol class="steps">
+      <li>Откройте <b>Mbank</b> или приложение любого банка Кыргызстана (QR ELQR) → <b>Оплата по QR</b>${m.qr ? ' и отсканируйте код. С этого же телефона: нажмите «Сохранить» под QR, затем в приложении банка выберите QR из галереи' : ''}. Или переведите в Mbank по номеру <b>${esc(m.phone)}</b>.</li>
+      <li>Введите сумму <b>${money(p.amount)}</b>.</li>
+      <li>В комментарии к платежу укажите <b class="ref">${esc(p.ref)}</b>.</li>
+      <li>После оплаты Mbank покажет чек и пришлёт SMS с <b>кодом (номером) операции</b>. Введите его ниже.</li></ol></div>
+    <form class="box" id="cf"><label style="margin-top:0">Код (номер) операции из чека или SMS банка</label>
+      <input name="code" inputmode="text" autocomplete="one-time-code" placeholder="Например: 123456789" required>
+      <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>`;
+  $app.innerHTML = `<h1>Оплата PRO</h1>${body}`;
+  const sq = document.getElementById('saveQr');
+  if (sq) sq.onclick = () => saveQr(m.qr);
+  const f = document.getElementById('cf');
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api(`/api/payments/${id}/code`, { method: 'POST', body: { code: f.code.value } }); await loadMe(); toast('Код отправлен на проверку'); pagePay(id); } catch (err) { toast(err.message); }
+  };
+  if (p.status === 'review') setTimeout(async () => { if (location.hash === '#/pay/' + id) { await loadMe(); pagePay(id); } }, 15000);
+}
+
+async function pageProfile() {
+  if (!ME) return pageAuth();
+  const [listings, reqs] = await Promise.all([api('/api/my/listings'), api('/api/my/requests')]);
+  const u = ME.user, lp = ME.lastPayment;
+  $app.innerHTML = `
+    <div class="box" style="display:flex;align-items:center;gap:12px">
+      <div style="font-size:40px">👤</div><div style="flex:1"><b>${esc(u.name)}</b> ${u.pro ? '<span class="badge">⭐ PRO</span>' : ''}<div class="muted">${fmtPhone(u.phone)}</div>
+      <div>${ratingHtml(ME.rating, true)}</div></div>
+      <button class="btn sm ghost" id="logout">Выйти</button></div>
+    ${lp && lp.status === 'review' ? `<a class="probar" href="#/pay/${lp.id}">⏳ Оплата ${money(lp.amount)} на проверке</a>` : ''}
+    ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
+    ${u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
+      : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: проверка оплат</a>' : ''}
+    <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
+      <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
+    <h2>Мои объявления</h2>
+    <div class="box">${listings.length ? listings.map((l) => `<div class="mylist">
+      <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : cat(l.category).icon}</a>
+      <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
+        <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
+      <button class="btn sm ghost" data-toggle="${l.id}">${l.active ? 'Снять' : 'Вернуть'}</button>
+      <button class="btn sm danger" data-del="${l.id}">✕</button></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
+    <h2>Мои заявки</h2>
+    ${reqs.length ? reqs.map((r) => `<div class="req"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
+      <div class="desc">${esc(r.description)}</div>
+      ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
+        <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
+        <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
+      ${r.status === 'open' ? `<button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
+    <h2>Настройки</h2>
+    <form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
+      <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>`;
+  document.getElementById('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); localStorage.removeItem('token'); ME = null; route(); };
+  document.getElementById('ef').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/me', { method: 'POST', body: { email: e.target.email.value } }); await loadMe(); toast('Email сохранён'); } catch (err) { toast(err.message); } };
+  const act = (sel, fn) => document.querySelectorAll(sel).forEach((b) => b.onclick = async () => { try { await fn(b); await loadMe(); pageProfile(); } catch (e) { handleErr(e); } });
+  act('[data-toggle]', (b) => api(`/api/listings/${b.dataset.toggle}/toggle`, { method: 'POST' }));
+  act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
+  act('[data-close]', (b) => api(`/api/requests/${b.dataset.close}/close`, { method: 'POST' }));
+}
+
+function afterLogin(r) {
+  localStorage.setItem('token', r.token);
+  return loadMe().then(() => {
+    toast('Добро пожаловать, ' + r.user.name + '!');
+    const back = sessionStorage.getItem('back'); sessionStorage.removeItem('back');
+    if (back && back !== location.hash) location.hash = back; else if (location.hash.startsWith('#/reset')) location.hash = '#/profile'; else route();
+  });
+}
+
+function pageAuth() {
+  const t = state.authTab;
+  $app.innerHTML = `<div class="narrow"><h1>${t === 'login' ? 'Вход' : 'Регистрация'}</h1>
+    <div class="seg"><button data-a="login" class="${t === 'login' ? 'on' : ''}">Вход</button><button data-a="register" class="${t === 'register' ? 'on' : ''}">Регистрация</button></div>
+    <form id="af" class="box" novalidate>
+      ${t === 'register' ? '<label style="margin-top:0">Имя</label><input name="name" required autocomplete="name" placeholder="Как к вам обращаться">' : ''}
+      <label ${t === 'login' ? 'style="margin-top:0"' : ''}>${t === 'login' ? 'Телефон или email' : 'Телефон'}</label>
+      <input name="phone" type="${t === 'login' ? 'text' : 'tel'}" placeholder="+996 555 123 456" required autocomplete="${t === 'login' ? 'username' : 'tel'}">
+      ${t === 'register' ? '<label>Email</label><input name="email" type="email" placeholder="you@mail.com" autocomplete="email" required><div class="muted" style="font-size:13px;margin-top:4px">Сюда придёт код, если забудете пароль</div>' : ''}
+      <label>Пароль</label>${pwField('password', t === 'login' ? 'Ваш пароль' : 'Придумайте пароль', t === 'login' ? 'current-password' : 'new-password')}
+      ${t === 'register' ? `<label>Повторите пароль</label>${pwField('password2', 'Ещё раз тот же пароль', 'new-password')}<div class="hints"></div>` : ''}
+      ${t === 'login' ? '<a href="#/reset" class="forgot">Забыли пароль?</a>' : ''}
+      <br><button class="btn">${t === 'login' ? 'Войти' : 'Создать аккаунт'}</button></form>
+    <p class="muted center">Регистрация бесплатная</p></div>`;
+  bindEyes();
+  const f = document.getElementById('af');
+  if (t === 'register') bindPwHints(f);
+  document.querySelectorAll('[data-a]').forEach((b) => b.onclick = () => { state.authTab = b.dataset.a; pageAuth(); });
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (t === 'register') {
+      if (!f.name.value.trim()) return toast('Укажите имя');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return toast('Укажите email — на него придёт код, если забудете пароль');
+      const err = pwCheck(f); if (err) return toast(err);
+    }
+    try { await afterLogin(await api('/api/auth/' + t, { method: 'POST', body: { name: f.name?.value, phone: f.phone.value, email: f.email?.value, password: f.password.value, password2: f.password2?.value } })); }
+    catch (err) { toast(err.message); }
+  };
+}
+
+// Восстановление пароля: шаг 1 — телефон или email, шаг 2 — код из письма + новый пароль
+function pageReset() {
+  let login = '';
+  const step1 = () => {
+    $app.innerHTML = `<div class="narrow"><h1>Восстановление пароля</h1>
+      <form class="box" id="f1"><label style="margin-top:0">Телефон или email вашего аккаунта</label>
+      <input name="login" type="text" placeholder="+996 555 123 456 или you@mail.com" required value="${esc(login)}" autocomplete="username">
+      <p class="muted">Пришлём письмо с 6-значным кодом на почту, указанную в аккаунте</p><button class="btn">Получить код</button></form>
+      <p class="center"><a href="#/profile" class="forgot">← Вернуться ко входу</a></p></div>`;
+    document.getElementById('f1').onsubmit = async (e) => {
+      e.preventDefault(); login = e.target.login.value;
+      try { const r = await api('/api/auth/forgot', { method: 'POST', body: { login } }); step2(r); } catch (err) { toast(err.message); }
+    };
+  };
+  const step2 = (r) => {
+    $app.innerHTML = `<div class="narrow"><h1>Введите код</h1>
+      <form class="box" id="f2" novalidate><p class="muted" style="margin-top:0">Код отправлен на почту <b>${esc(r.to)}</b>. Действует 15 минут. Не пришло — проверьте папку «Спам».</p>
+      ${r.devCode ? `<div class="probar">Тестовый режим (отправка не настроена): код <b>${r.devCode}</b></div>` : ''}
+      <label>Код из письма</label><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456" required>
+      <label>Новый пароль</label>${pwField('password', 'Придумайте новый пароль', 'new-password')}
+      <label>Повторите пароль</label>${pwField('password2', 'Ещё раз тот же пароль', 'new-password')}<div class="hints"></div>
+      <br><button class="btn">Сохранить пароль</button></form>
+      <p class="center"><a href="#" id="again" class="forgot">Отправить код ещё раз</a></p></div>`;
+    bindEyes();
+    const f = document.getElementById('f2'); bindPwHints(f);
+    document.getElementById('again').onclick = async (e) => { e.preventDefault(); try { step2(await api('/api/auth/forgot', { method: 'POST', body: { login } })); toast('Код отправлен снова'); } catch (err) { toast(err.message); } };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      if (!/^\d{6}$/.test(f.code.value.trim())) return toast('Введите 6 цифр кода');
+      const err = pwCheck(f); if (err) return toast(err);
+      try { const res = await api('/api/auth/reset', { method: 'POST', body: { login, code: f.code.value, password: f.password.value } }); toast('Пароль изменён'); await afterLogin(res); } catch (er) { toast(er.message); }
+    };
+  };
+  step1();
+}
+
+async function pageAdmin() {
+  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
+  const list = await api('/api/admin/payments');
+  const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено' };
+  $app.innerHTML = `<h1>Проверка оплат</h1><p class="muted">Сверьте код и сумму с поступлениями в Mbank Бизнес, затем подтвердите.</p>
+    ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><b>${money(p.amount)}</b><span>${st[p.status] || p.status}</span></div>
+      <div>${esc(p.userName)} · <a href="tel:${esc(p.userPhone)}">${fmtPhone(p.userPhone)}</a></div>
+      <div class="muted">${esc(p.planName)} · комментарий <b>${esc(p.ref)}</b> · ${p.codeAt ? new Date(p.codeAt).toLocaleString('ru-RU') : ''}</div>
+      <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">PRO уже включён (авто)</span>' : ''}</div>
+      ${p.reason ? `<div class="muted">Причина: ${esc(p.reason)}</div>` : ''}
+      ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
+  document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Подтверждено, PRO включён'); pageAdmin(); });
+  document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина отказа (увидит клиент):', 'Оплата с таким кодом не найдена'); if (reason === null) return; await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
+}
+
+// ---------- Установка приложения на телефон ----------
+let installEvt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!window.Capacitor?.isNativePlatform?.();
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; renderInstall(); });
+window.addEventListener('appinstalled', () => { installEvt = null; renderInstall(); toast('Приложение установлено! Ищите иконку на главном экране'); });
+function renderInstall() {
+  const slot = document.getElementById('installSlot');
+  if (!slot) return;
+  let hidden = false; try { hidden = localStorage.getItem('installHidden') === '1'; } catch {}
+  if (isStandalone() || hidden || (!installEvt && !isIOS)) return (slot.innerHTML = '');
+  slot.innerHTML = `<div class="install"><img src="icons/icon-192.png" alt=""><div style="flex:1"><b>Приложение Spetstehnika.kg</b>
+    <div class="muted" style="font-size:13px">${installEvt ? 'Иконка на главном экране, открывается в один тап' : 'Нажмите <b>Поделиться</b> <span style="font-size:15px">⎋</span> внизу Safari → <b>«На экран Домой»</b>'}</div></div>
+    ${installEvt ? '<button class="btn sm" id="instBtn">Установить</button>' : ''}<button class="x" id="instX" aria-label="Скрыть">✕</button></div>`;
+  document.getElementById('instX').onclick = () => { try { localStorage.setItem('installHidden', '1'); } catch {} slot.innerHTML = ''; };
+  const b = document.getElementById('instBtn');
+  if (b) b.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; renderInstall(); };
+}
+// Сохранить QR: на телефоне — «Поделиться» (можно сразу в Mbank или в галерею), иначе скачать
+async function saveQr(url) {
+  const cap = window.Capacitor;
+  try {
+    const blob = await (await fetch(url)).blob();
+    // Внутри Android-приложения: сохраняем во временный файл и открываем «Поделиться»
+    if (cap?.isNativePlatform?.() && cap.Plugins?.Share && cap.Plugins?.Filesystem) {
+      const b64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+      const { uri } = await cap.Plugins.Filesystem.writeFile({ path: 'mbank-qr.png', data: b64, directory: 'CACHE' });
+      await cap.Plugins.Share.share({ title: 'QR для оплаты', files: [uri] }).catch(() => {});
+      return;
+    }
+    const file = new File([blob], 'mbank-qr.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'QR для оплаты' }); return; }
+  } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = url; a.download = 'mbank-qr.png'; document.body.appendChild(a); a.click(); a.remove();
+}
+// В демо service worker отключён
+
+// ---------- Роутер ----------
+async function route() {
+  const [p, qs] = (location.hash.slice(1) || '/').split('?');
+  const params = new URLSearchParams(qs || '');
+  const parts = p.split('/').filter(Boolean);
+  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', pro: 'pro', pay: 'pro', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
+  document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
+  window.scrollTo(0, 0);
+  try {
+    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, new: () => pageNew(params), pro: pagePro, pay: () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    if (!parts[0]) await pageHome();
+    else if (pages[parts[0]]) await pages[parts[0]]();
+    else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
+  } catch (e) { $app.innerHTML = `<div class="empty"><div>⚠️</div>${esc(e.message)}</div>`; }
+}
+window.addEventListener('hashchange', route);
+(async () => { META = await api('/api/meta'); await loadMe(); route(); })();

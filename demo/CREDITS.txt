@@ -1,0 +1,15 @@
+Демо-фотографии взяты с Wikimedia Commons (свободные лицензии).
+При использовании CC BY / CC BY-SA нужно указывать автора. Перед запуском замените их фотографиями настоящих клиентов.
+
+jcb-3cx.jpg        — "JCB 3CX backhoe loader.jpg", Andrey Butko, CC BY-SA 3.0
+crane-ltm.jpg      — "Liebherr LTM 1500-8.1 Crane.jpg", Gogerr, CC BY-SA 4.0
+howo-dump.jpg      — "Moscow, Taganka, Howo dump truck green, Sept 2025 01.jpg", Retired electrician, CC0
+cat-950k.jpg       — "Caterpillar 950k Wheel Loader.jpg", Matthew T Rader, CC BY-SA 4.0
+komatsu-exc.jpg    — "Komatsu excavator - Arlington, MA.jpg", Daderot, CC0
+komatsu-yellow.jpg — "Yellow komatsu excavator IMG 1487.jpg", Gregory Garnich, CC BY 2.0
+shacman.jpg        — "2022 Shacman X3000 SX33186W366C.jpg", Throwawayacc222, CC0
+mixer.jpg          — "Clean concrete mixer truck.jpg", woodleywonderworks, CC BY 2.0
+belarus-1522.jpg   — "Tractor Belarus-1522-2.jpg", Hanna Zelenko, CC BY-SA 3.0
+bobcat-863.jpg     — "Bobcat 863 skid-steer loader.jpg", Itayba, CC BY-SA 3.0
+
+Страницы файлов: https://commons.wikimedia.org/wiki/File:<имя файла>

@@ -1,0 +1,634 @@
+// Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
+// Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
+(function () {
+  'use strict';
+  const LS = window.localStorage;
+  const KEY = 'demo-fs:';
+
+  // --- SHA-256 (синхронный)
+  function sha256(str) {
+    const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    const bytes = new TextEncoder().encode(str);
+    const l = bytes.length, n = ((l + 9 + 63) >> 6) << 6;
+    const m = new Uint8Array(n); m.set(bytes); m[l] = 0x80;
+    const dv = new DataView(m.buffer); dv.setUint32(n - 4, l * 8); dv.setUint32(n - 8, Math.floor(l / 0x20000000));
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const w = new Uint32Array(64), r = (x, k) => (x >>> k) | (x << (32 - k));
+    for (let o = 0; o < n; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) {
+        const s0 = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (h + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0;
+        const t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] += a; H[1] += b; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h;
+    }
+    return H.map((x) => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  const hex = (n) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, '0')).join('');
+
+  // --- Заглушки модулей Node
+  const Buffer = { from: (s, enc) => ({ s: String(s), enc, length: enc === 'base64' ? Math.floor(String(s).length * 0.75) : String(s).length }) };
+  const nodeCrypto = {
+    randomBytes: (n) => ({ toString: () => hex(n) }),
+    randomInt: (a, b) => a + Math.floor(Math.random() * (b - a)),
+    createHash: () => { let d = ''; const h = { update: (s) => ((d += s), h), digest: () => sha256(d) }; return h; },
+    scryptSync: (pw, salt) => { const x = sha256(salt + ':' + pw); return { x, toString: () => x }; },
+    timingSafeEqual: (a, b) => a.x === b.s,
+  };
+  const path = { join: (...p) => p.join('/').replace(/\/+/g, '/') };
+  const UPLOADS_KEY = 'demo-uploads';
+  const uploads = JSON.parse(LS.getItem(UPLOADS_KEY) || '{}');
+  const fs = {
+    existsSync: (p) => p.endsWith('/mbank-qr.png') || LS.getItem(KEY + p) !== null,
+    mkdirSync: () => {},
+    readFileSync: (p) => LS.getItem(KEY + p),
+    writeFileSync: (p, data) => {
+      if (data && data.enc === 'base64') {
+        const name = p.split('/').pop(), ext = name.split('.').pop();
+        uploads[name] = `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${data.s}`;
+        try { LS.setItem(UPLOADS_KEY, JSON.stringify(uploads)); } catch { /* память браузера заполнена — фото останется до перезагрузки */ }
+      } else LS.setItem(KEY + p, data);
+    },
+    renameSync: (a, b) => { LS.setItem(KEY + b, LS.getItem(KEY + a)); LS.removeItem(KEY + a); },
+  };
+  const notify = { sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false };
+
+  // --- Мини-Express
+  function match(pattern, p) {
+    const a = pattern.split('/'), b = p.split('/');
+    if (a.length !== b.length) return null;
+    const params = {};
+    for (let i = 0; i < a.length; i++) {
+      if (a[i].startsWith(':')) params[a[i].slice(1)] = decodeURIComponent(b[i]);
+      else if (a[i] !== b[i]) return null;
+    }
+    return params;
+  }
+  function express() {
+    const stack = [];
+    const app = {
+      set() {}, listen(port, cb) { if (cb) cb(); },
+      use(prefix, ...fns) { if (typeof prefix === 'function') { fns = [prefix, ...fns]; prefix = ''; } stack.push({ prefix, fns }); },
+      handle(req) {
+        return new Promise((resolve) => {
+          const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(o) { resolve({ status: this.statusCode, body: o }); } };
+          const chain = [];
+          for (const l of stack) {
+            const params = l.method ? (l.method === req.method ? match(l.path, req.path) : null) : (req.path.startsWith(l.prefix) ? {} : null);
+            if (params) l.fns.forEach((fn) => chain.push({ fn, params: l.method ? params : null }));
+          }
+          let i = 0;
+          const next = () => {
+            const c = chain[i++];
+            if (!c) return res.status(404).json({ error: 'Не найдено' });
+            if (c.params) req.params = c.params;
+            try { const r = c.fn(req, res, next); if (r && r.catch) r.catch((e) => { console.error(e); res.status(500).json({ error: 'Ошибка' }); }); }
+            catch (e) { console.error(e); res.status(500).json({ error: 'Ошибка' }); }
+          };
+          next();
+        });
+      },
+    };
+    ['get', 'post', 'delete'].forEach((m) => (app[m] = (p, ...fns) => stack.push({ method: m.toUpperCase(), path: p, fns })));
+    window.__demoApp = app;
+    return app;
+  }
+  express.json = () => (req, res, next) => next();
+  express.static = () => (req, res, next) => next();
+
+  const modules = { express, crypto: nodeCrypto, fs, path, './notify': notify };
+  window.__demoRequire = (name) => modules[name];
+  window.__demoBuffer = Buffer;
+  window.__demoProcess = { env: {} };
+
+  // --- Перехват запросов /api/* — их обрабатывает server.js в браузере
+  const realFetch = window.fetch.bind(window);
+  window.fetch = async (url, opts = {}) => {
+    const u = new URL(url, location.href);
+    if (u.origin !== location.origin || !u.pathname.startsWith('/api/')) return realFetch(url, opts);
+    const headers = {};
+    for (const [k, v] of Object.entries(opts.headers || {})) headers[k.toLowerCase()] = v;
+    const req = { method: (opts.method || 'GET').toUpperCase(), path: u.pathname, query: Object.fromEntries(u.searchParams), headers, body: opts.body ? JSON.parse(opts.body) : {}, ip: 'demo', params: {} };
+    const r = await window.__demoApp.handle(req);
+    const text = JSON.stringify(r.body === undefined ? null : r.body)
+      .replace(/"\/uploads\/([\w.]+)"/g, (m, n) => (uploads[n] ? JSON.stringify(uploads[n]) : m))
+      .replace(/"\/(demo\/|mbank-qr\.png|icons\/)/g, '"$1'); // относительные пути для GitHub Pages
+    return new Response(text, { status: r.status, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  // --- Плашка «Демо-версия»
+  window.addEventListener('DOMContentLoaded', () => {
+    if (sessionStorage.getItem('demo-bar-closed')) return;
+    const bar = document.createElement('div');
+    bar.style.cssText = 'background:#111827;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:8px 36px 8px 12px;position:relative;text-align:center';
+    bar.innerHTML = 'Демо-версия: данные сохраняются только в вашем браузере. Вход: <b>+996 555 123 456</b> / <b>demo123</b>' +
+      ' · <a href="#" id="demoReset" style="color:#fbbf24">сбросить демо</a>' +
+      '<button aria-label="Закрыть" style="position:absolute;right:6px;top:4px;background:none;border:0;color:#fff;font-size:20px;cursor:pointer">×</button>';
+    bar.querySelector('button').onclick = () => { sessionStorage.setItem('demo-bar-closed', '1'); bar.remove(); };
+    bar.querySelector('#demoReset').onclick = (e) => {
+      e.preventDefault();
+      Object.keys(LS).filter((k) => k.startsWith(KEY) || k === UPLOADS_KEY).forEach((k) => LS.removeItem(k));
+      location.reload();
+    };
+    document.body.prepend(bar);
+  });
+})();
+
+;(function (require, process, Buffer, __dirname) {
+// Spetstehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
+const notify = require('./notify'); // первым: загружает настройки из .env
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+
+const PORT = process.env.PORT || 3000;
+const PROD = process.env.NODE_ENV === 'production';
+
+// ---------- Настройки (через переменные окружения) ----------
+const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
+// На сервере (production) демо-аккаунт не может быть админом — только ваш номер
+const ADMIN_PHONES = (process.env.ADMIN_PHONES || (PROD ? '+996709695228' : '+996709695228,+996555123456')).split(',').map(normPhone);
+// Mbank: положите QR вашего Mbank Бизнес в public/mbank-qr.png
+const MBANK = {
+  phone: process.env.MBANK_PHONE || '+996 709 695 228',
+  name: process.env.MBANK_NAME || 'Рысбек Ы.',
+  autoApprove: process.env.MBANK_AUTO_APPROVE === '1', // включать PRO сразу после ввода кода, админ проверяет позже
+};
+
+// STORAGE_DIR — постоянный диск на хостинге (например /data). Без него — папки рядом с кодом
+const STORAGE = process.env.STORAGE_DIR || __dirname;
+const DATA_DIR = path.join(STORAGE, 'data');
+const UPLOADS = path.join(STORAGE, 'uploads');
+const PUBLIC = path.join(__dirname, 'public');
+const DB_FILE = path.join(DATA_DIR, 'db.json');
+fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(UPLOADS, { recursive: true });
+
+// ---------- Справочники ----------
+const CATEGORIES = [
+  { id: 'excavator', name: 'Экскаватор', icon: '🚜' },
+  { id: 'loader', name: 'Погрузчик', icon: '🏗️' },
+  { id: 'crane', name: 'Автокран', icon: '🏗' },
+  { id: 'dump', name: 'Самосвал', icon: '🚚' },
+  { id: 'bulldozer', name: 'Бульдозер', icon: '🚧' },
+  { id: 'manipulator', name: 'Манипулятор', icon: '🦾' },
+  { id: 'lift', name: 'Автовышка', icon: '🪜' },
+  { id: 'roller', name: 'Каток', icon: '🛞' },
+  { id: 'tow', name: 'Эвакуатор', icon: '🚛' },
+  { id: 'mixer', name: 'Миксер', icon: '🌀' },
+  { id: 'tractor', name: 'Трактор', icon: '🚜' },
+  { id: 'other', name: 'Другое', icon: '⚙️' },
+];
+const CITIES = ['Бишкек', 'Ош', 'Джалал-Абад', 'Каракол', 'Токмок', 'Кара-Балта', 'Нарын', 'Талас', 'Баткен', 'Чолпон-Ата'];
+const PLANS = [
+  { id: 'pro1', name: 'PRO на 1 месяц', months: 1, price: 990 },
+  { id: 'pro3', name: 'PRO на 3 месяца', months: 3, price: 2490, badge: 'Выгодно' },
+  { id: 'pro12', name: 'PRO на 12 месяцев', months: 12, price: 7990, badge: '-33%' },
+];
+const FREE_LIMITS = { listings: 1, offersPerDay: 3, photos: 3 };
+const PRO_LIMITS = { listings: 50, offersPerDay: 1000, photos: 10 };
+const STAT_TYPES = ['view', 'phone', 'call', 'wa'];
+
+// ---------- Простая БД в JSON-файле ----------
+let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {} };
+if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
+db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
+let saveTimer = null;
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db));
+    fs.renameSync(DB_FILE + '.tmp', DB_FILE);
+  }, 100);
+}
+const id = () => crypto.randomBytes(8).toString('hex');
+const now = () => Date.now();
+const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
+
+function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  return salt + ':' + crypto.scryptSync(pw, salt, 64).toString('hex');
+}
+function checkPassword(pw, stored) {
+  const [salt, h] = stored.split(':');
+  return crypto.timingSafeEqual(crypto.scryptSync(pw, salt, 64), Buffer.from(h, 'hex'));
+}
+// Пароль: от 6 символов, хотя бы одна буква и одна цифра
+const passwordError = (pw) => (pw.length < 6 || !/[a-zA-Zа-яА-ЯёЁ]/.test(pw) || !/\d/.test(pw)) ? 'Пароль: минимум 6 символов, хотя бы одна буква и одна цифра' : null;
+const normEmail = (e) => String(e || '').trim().toLowerCase();
+const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+const isPro = (u) => !!u && u.proUntil > now();
+const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone);
+const limits = (u) => (isPro(u) ? PRO_LIMITS : FREE_LIMITS);
+const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isAdmin(u) });
+
+function ratingOf(userId) {
+  const rs = db.reviews.filter((r) => r.targetId === userId);
+  return { avg: rs.length ? Math.round((rs.reduce((s, r) => s + r.rating, 0) / rs.length) * 10) / 10 : 0, count: rs.length };
+}
+const statCounts = (l) => Object.fromEntries(STAT_TYPES.map((t) => [t, l.stats[t].length]));
+function userStats(userId) {
+  const sum = { view: 0, phone: 0, call: 0, wa: 0 };
+  db.listings.filter((l) => l.ownerId === userId).forEach((l) => STAT_TYPES.forEach((t) => (sum[t] += l.stats[t].length)));
+  return sum;
+}
+
+// Демо-объявления с фото (фото: Wikimedia Commons, авторы — public/demo/CREDITS.txt)
+function addDemoListings(a, b) {
+  const mk = (u, o) => db.listings.push({ id: id(), ownerId: u.id, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now() - Math.random() * 5 * 864e5, phone: u.phone, priceUnit: '', ...o, photos: o.photos.map((p) => '/demo/' + p) });
+  // Аренда
+  mk(a, { title: 'Экскаватор-погрузчик JCB 3CX, опытный оператор', category: 'excavator', city: 'Бишкек', deal: 'rent', price: 2500, priceUnit: 'час', photos: ['jcb-3cx.jpg'], description: 'Копка траншей, котлованов, планировка. Выезд в любое время.' });
+  mk(a, { title: 'Автокран Liebherr, стрела 60 м', category: 'crane', city: 'Бишкек', deal: 'rent', price: 45000, priceUnit: 'смена', photos: ['crane-ltm.jpg'], description: 'Монтаж конструкций, погрузка, разгрузка. Работаем с допуском.' });
+  mk(b, { title: 'Самосвал Howo 25 т — песок, щебень, вывоз мусора', category: 'dump', city: 'Ош', deal: 'rent', price: 3000, priceUnit: 'рейс', photos: ['howo-dump.jpg'], description: 'Доставка сыпучих материалов по городу и области.' });
+  mk(a, { title: 'Бетономиксер 9 м³, доставка бетона', category: 'mixer', city: 'Бишкек', deal: 'rent', price: 4000, priceUnit: 'рейс', photos: ['mixer.jpg'], description: 'Доставка бетона на объект, по городу и пригороду.' });
+  mk(b, { title: 'Мини-погрузчик Bobcat, уборка и планировка', category: 'loader', city: 'Токмок', deal: 'rent', price: 1800, priceUnit: 'час', photos: ['bobcat-863.jpg'], description: 'Уборка снега и мусора, планировка участка. Есть ковш и вилы.' });
+  mk(a, { title: 'Гусеничный экскаватор Komatsu, ковш 0,5 м³', category: 'excavator', city: 'Каракол', deal: 'rent', price: 3000, priceUnit: 'час', photos: ['komatsu-yellow.jpg'], description: 'Фундаменты, септики, снос старых построек.' });
+  // Продажа
+  mk(b, { title: 'Фронтальный погрузчик Caterpillar 950K', category: 'loader', city: 'Кара-Балта', deal: 'sale', price: 6500000, photos: ['cat-950k.jpg'], description: 'Наработка 4500 м/ч, в хорошем состоянии, торг.' });
+  mk(a, { title: 'Экскаватор Komatsu PC200, 2015 г.', category: 'excavator', city: 'Бишкек', deal: 'sale', price: 5200000, photos: ['komatsu-exc.jpg'], description: 'Один владелец, вся техника на ходу. Документы в порядке.' });
+  mk(b, { title: 'Самосвал Shacman X3000 8x4, 2022 г.', category: 'dump', city: 'Джалал-Абад', deal: 'sale', price: 4300000, photos: ['shacman.jpg'], description: 'Пробег 85 000 км, кузов 30 м³. Возможен обмен.' });
+  mk(b, { title: 'Трактор Беларус 1522', category: 'tractor', city: 'Талас', deal: 'sale', price: 1900000, photos: ['belarus-1522.jpg'], description: 'Мощность 150 л.с., после капремонта двигателя.' });
+}
+
+// Демо-данные при первом запуске
+if (!db.users.length) {
+  const demo = { id: id(), name: 'Азамат (демо)', phone: '+996555123456', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: now() + 30 * 864e5 };
+  const demo2 = { id: id(), name: 'Бакыт (демо)', phone: '+996700654321', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: 0 };
+  db.users.push(demo, demo2);
+  addDemoListings(demo, demo2);
+  db.demoPhotos = 1;
+  db.requests.push({ id: id(), ownerId: demo2.id, category: 'excavator', city: 'Бишкек', date: 'Завтра, 09:00', budget: 15000, description: 'Нужно выкопать траншею 30 м под водопровод.', phone: demo2.phone, status: 'open', offers: [], createdAt: now() - 3600e3 });
+  db.reviews.push({ id: id(), targetId: demo.id, authorId: demo2.id, rating: 5, text: 'Демо-отзыв: приехал вовремя, работу сделал быстро.', createdAt: now() - 864e5 });
+  save();
+}
+// Обновление старой базы: заменить демо-объявления без фото на новые с фото
+if (!db.demoPhotos) {
+  const a = db.users.find((u) => u.phone === '+996555123456'), b = db.users.find((u) => u.phone === '+996700654321');
+  if (a && b) {
+    db.listings = db.listings.filter((l) => !((l.ownerId === a.id || l.ownerId === b.id) && !l.photos.length));
+    addDemoListings(a, b);
+  }
+  db.demoPhotos = 1;
+  save();
+}
+
+const mask = (s) => s.includes('@') ? s.replace(/^(.{2}).*(@.*)$/, '$1***$2') : s.slice(0, 4) + ' *** ' + s.slice(-3);
+
+// ---------- Приложение ----------
+const app = express();
+app.set('trust proxy', 1); // хостинг стоит за прокси: настоящий IP посетителя
+app.use(express.json({ limit: '25mb' }));
+app.use('/uploads', express.static(UPLOADS, { maxAge: '7d' }));
+app.use(express.static(PUBLIC));
+
+function auth(req, res, next) {
+  const token = (req.headers.authorization || '').replace('Bearer ', '');
+  const s = db.sessions[token];
+  req.user = s ? db.users.find((u) => u.id === s.userId) : null;
+  // Ключ посетителя для подсчёта уникальных просмотров/звонков
+  const v = String(req.headers['x-visitor'] || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
+  req.visitor = req.user ? 'u:' + req.user.id : v ? 'v:' + v : 'ip:' + sha(req.ip).slice(0, 16);
+  next();
+}
+const requireAuth = (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Войдите в аккаунт' }));
+const requireAdmin = (req, res, next) => (isAdmin(req.user) ? next() : res.status(403).json({ error: 'Нет доступа' }));
+app.use('/api', auth);
+
+function savePhoto(dataUrl) {
+  const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl || '');
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 3 * 1024 * 1024) return null;
+  const name = id() + '.' + (m[1] === 'jpeg' ? 'jpg' : m[1]);
+  fs.writeFileSync(path.join(UPLOADS, name), buf);
+  return '/uploads/' + name;
+}
+function track(l, type, req) {
+  if (req.user && req.user.id === l.ownerId) return;
+  if (!l.stats[type].includes(req.visitor)) { l.stats[type].push(req.visitor); save(); }
+}
+function listingView(l, withStats) {
+  const owner = db.users.find((u) => u.id === l.ownerId);
+  const { stats, phone, ...rest } = l;
+  return { ...rest, views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
+}
+
+// --- Справочники
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS }));
+
+// --- Авторизация
+function newSession(u) {
+  const token = crypto.randomBytes(24).toString('hex');
+  db.sessions[token] = { userId: u.id, createdAt: now() };
+  save();
+  return token;
+}
+app.post('/api/auth/register', (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0, 60);
+  const phone = normPhone(req.body.phone);
+  const email = normEmail(req.body.email);
+  const password = String(req.body.password || '');
+  if (!name) return res.status(400).json({ error: 'Укажите имя' });
+  if (phone.length < 12) return res.status(400).json({ error: 'Укажите телефон в формате +996 XXX XXX XXX' });
+  if (!email || !validEmail(email)) return res.status(400).json({ error: 'Укажите email — на него придёт код, если забудете пароль' });
+  const pe = passwordError(password); if (pe) return res.status(400).json({ error: pe });
+  if (req.body.password2 !== undefined && req.body.password2 !== password) return res.status(400).json({ error: 'Пароли не совпадают' });
+  if (db.users.some((u) => u.phone === phone)) return res.status(400).json({ error: 'Этот номер уже зарегистрирован' });
+  if (email && db.users.some((u) => u.email === email)) return res.status(400).json({ error: 'Этот email уже используется' });
+  const u = { id: id(), name, phone, email, password: hashPassword(password), createdAt: now(), proUntil: 0 };
+  db.users.push(u);
+  res.json({ token: newSession(u), user: publicUser(u) });
+});
+app.post('/api/auth/login', (req, res) => {
+  const login = String(req.body.phone || '').trim();
+  const u = login.includes('@') ? db.users.find((x) => x.email === normEmail(login)) : db.users.find((x) => x.phone === normPhone(login));
+  if (!u || !checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный телефон или пароль' });
+  res.json({ token: newSession(u), user: publicUser(u) });
+});
+app.post('/api/auth/logout', (req, res) => {
+  delete db.sessions[(req.headers.authorization || '').replace('Bearer ', '')];
+  save();
+  res.json({ ok: true });
+});
+
+// --- Восстановление пароля: код на email аккаунта (вход — телефон или email)
+function findByLogin(login) {
+  login = String(login || '').trim();
+  return login.includes('@') ? db.users.find((x) => x.email && x.email === normEmail(login)) : db.users.find((x) => x.phone === normPhone(login));
+}
+app.post('/api/auth/forgot', async (req, res) => {
+  const login = String(req.body.login || '').trim();
+  const u = findByLogin(login);
+  if (!u) return res.status(404).json({ error: login.includes('@') ? 'Пользователь с таким email не найден' : 'Пользователь с таким номером не найден' });
+  if (!u.email) return res.status(400).json({ error: 'К этому аккаунту не привязан email. Напишите в поддержку' });
+  const prev = db.resets[u.id];
+  if (prev && now() - prev.sentAt < 60e3) return res.status(429).json({ error: 'Код уже отправлен. Повторить можно через минуту' });
+  const code = String(crypto.randomInt(100000, 1000000));
+  db.resets[u.id] = { hash: sha(code), exp: now() + 15 * 60e3, tries: 0, sentAt: now() };
+  save();
+  const text = `Spetstehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
+  const r = await notify.sendEmail(u.email, 'Восстановление пароля — Spetstehnika.kg', text);
+  if (!r.ok) {
+    console.error(`[EMAIL не отправлено] ${r.error}`);
+    console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
+    if (PROD) { delete db.resets[u.id]; save(); return res.status(500).json({ error: 'Не удалось отправить письмо. Попробуйте позже' }); }
+  }
+  res.json({ channel: 'email', to: mask(u.email), devCode: r.ok ? undefined : code });
+});
+app.post('/api/auth/reset', (req, res) => {
+  const u = findByLogin(req.body.login);
+  const r = u && db.resets[u.id];
+  if (!r || r.exp < now()) return res.status(400).json({ error: 'Код устарел. Запросите новый' });
+  if (r.tries >= 5) return res.status(400).json({ error: 'Слишком много попыток. Запросите новый код' });
+  if (sha(String(req.body.code || '').trim()) !== r.hash) { r.tries++; save(); return res.status(400).json({ error: `Неверный код (осталось попыток: ${5 - r.tries})` }); }
+  const pw = String(req.body.password || '');
+  const pe = passwordError(pw); if (pe) return res.status(400).json({ error: pe });
+  u.password = hashPassword(pw);
+  delete db.resets[u.id];
+  for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
+  res.json({ token: newSession(u), user: publicUser(u) });
+});
+
+app.get('/api/me', requireAuth, (req, res) => {
+  const u = req.user;
+  const today = new Date().toDateString();
+  const offersToday = db.requests.reduce((n, r) => n + r.offers.filter((o) => o.userId === u.id && new Date(o.createdAt).toDateString() === today).length, 0);
+  const lastPayment = db.payments.filter((p) => p.userId === u.id && p.status !== 'awaiting').sort((a, b) => b.createdAt - a.createdAt)[0];
+  res.json({
+    user: publicUser(u), limits: limits(u),
+    usage: { listings: db.listings.filter((l) => l.ownerId === u.id && l.active).length, offersToday },
+    stats: userStats(u.id), rating: ratingOf(u.id),
+    lastPayment: lastPayment && { id: lastPayment.id, status: lastPayment.status, reason: lastPayment.reason || '', amount: lastPayment.amount },
+  });
+});
+app.post('/api/me', requireAuth, (req, res) => {
+  const u = req.user;
+  if (req.body.name !== undefined) { const n = String(req.body.name).trim().slice(0, 60); if (n) u.name = n; }
+  if (req.body.email !== undefined) {
+    const e = normEmail(req.body.email);
+    if (!validEmail(e)) return res.status(400).json({ error: 'Укажите правильный email: он нужен для восстановления пароля' });
+    if (e && db.users.some((x) => x.email === e && x.id !== u.id)) return res.status(400).json({ error: 'Этот email уже используется' });
+    u.email = e;
+  }
+  save();
+  res.json(publicUser(u));
+});
+
+// --- Публичный профиль, рейтинг и отзывы
+app.get('/api/users/:id', (req, res) => {
+  const u = db.users.find((x) => x.id === req.params.id);
+  if (!u) return res.status(404).json({ error: 'Пользователь не найден' });
+  const reviews = db.reviews.filter((r) => r.targetId === u.id).sort((a, b) => b.createdAt - a.createdAt)
+    .map((r) => ({ ...r, authorName: db.users.find((x) => x.id === r.authorId)?.name || 'Пользователь', mine: req.user?.id === r.authorId }));
+  res.json({
+    id: u.id, name: u.name, pro: isPro(u), createdAt: u.createdAt,
+    rating: ratingOf(u.id), stats: userStats(u.id), reviews,
+    listings: db.listings.filter((l) => l.ownerId === u.id && l.active).map((l) => listingView(l)),
+  });
+});
+app.post('/api/users/:id/reviews', requireAuth, (req, res) => {
+  const target = db.users.find((x) => x.id === req.params.id);
+  if (!target) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (target.id === req.user.id) return res.status(400).json({ error: 'Нельзя оставить отзыв себе' });
+  const rating = Math.round(Number(req.body.rating));
+  if (!(rating >= 1 && rating <= 5)) return res.status(400).json({ error: 'Поставьте оценку от 1 до 5 звёзд' });
+  const text = String(req.body.text || '').trim().slice(0, 1000);
+  let r = db.reviews.find((x) => x.targetId === target.id && x.authorId === req.user.id);
+  if (r) Object.assign(r, { rating, text, createdAt: now() });
+  else db.reviews.push((r = { id: id(), targetId: target.id, authorId: req.user.id, rating, text, createdAt: now() }));
+  save();
+  res.json({ ok: true, rating: ratingOf(target.id) });
+});
+app.delete('/api/reviews/:id', requireAuth, (req, res) => {
+  const i = db.reviews.findIndex((r) => r.id === req.params.id && (r.authorId === req.user.id || isAdmin(req.user)));
+  if (i < 0) return res.status(404).json({ error: 'Не найдено' });
+  db.reviews.splice(i, 1); save();
+  res.json({ ok: true });
+});
+
+// --- Объявления
+app.get('/api/listings', (req, res) => {
+  const { q, category, city, deal } = req.query;
+  const sort = req.query.sort || 'new';
+  const qq = String(q || '').toLowerCase().trim();
+  let list = db.listings.filter((l) => l.active &&
+    (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal) &&
+    (!qq || (l.title + ' ' + l.description).toLowerCase().includes(qq))).map((l) => listingView(l));
+  list.sort((a, b) => (b.ownerPro - a.ownerPro) || // PRO всегда выше
+    (sort === 'cheap' ? a.price - b.price : sort === 'expensive' ? b.price - a.price : sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt));
+  res.json(list.slice(0, 200));
+});
+app.get('/api/listings/:id', (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id);
+  if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
+  track(l, 'view', req);
+  res.json(listingView(l, req.user?.id === l.ownerId));
+});
+// Номер показывается только по кнопке — так считаем, сколько человек его посмотрели
+app.post('/api/listings/:id/phone', (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id);
+  if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
+  track(l, 'phone', req);
+  res.json({ phone: l.phone });
+});
+app.post('/api/listings/:id/event', (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id);
+  if (l && ['call', 'wa'].includes(req.body.type)) track(l, req.body.type, req);
+  res.json({ ok: true });
+});
+app.get('/api/my/listings', requireAuth, (req, res) => res.json(db.listings.filter((l) => l.ownerId === req.user.id).map((l) => listingView(l, true)).sort((a, b) => b.createdAt - a.createdAt)));
+app.post('/api/listings', requireAuth, (req, res) => {
+  const u = req.user, b = req.body, lim = limits(u);
+  const active = db.listings.filter((l) => l.ownerId === u.id && l.active).length;
+  if (active >= lim.listings) return res.status(402).json({ error: isPro(u) ? 'Достигнут лимит объявлений' : `Бесплатно можно разместить ${lim.listings} объявление. Подключите PRO для неограниченного размещения.`, needPro: !isPro(u) });
+  const title = String(b.title || '').trim().slice(0, 100);
+  if (!title || !CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  const photos = (Array.isArray(b.photos) ? b.photos : []).slice(0, lim.photos).map(savePhoto).filter(Boolean);
+  const l = {
+    id: id(), ownerId: u.id, title, category: b.category, city: b.city,
+    deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
+    priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone,
+    photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
+  };
+  db.listings.push(l); save();
+  res.json(listingView(l, true));
+});
+app.post('/api/listings/:id/toggle', requireAuth, (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!l) return res.status(404).json({ error: 'Не найдено' });
+  if (!l.active && db.listings.filter((x) => x.ownerId === req.user.id && x.active).length >= limits(req.user).listings)
+    return res.status(402).json({ error: 'Лимит активных объявлений. Подключите PRO.', needPro: true });
+  l.active = !l.active; save();
+  res.json({ ok: true });
+});
+app.delete('/api/listings/:id', requireAuth, (req, res) => {
+  const i = db.listings.findIndex((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (i < 0) return res.status(404).json({ error: 'Не найдено' });
+  db.listings.splice(i, 1); save();
+  res.json({ ok: true });
+});
+
+// --- Заявки клиентов (как inDriver)
+function requestView(r, viewer) {
+  const mine = viewer && r.ownerId === viewer.id;
+  const owner = db.users.find((u) => u.id === r.ownerId);
+  return {
+    ...r, ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine,
+    offersCount: r.offers.length,
+    myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
+    offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
+    phone: mine || (viewer && r.offers.some((o) => o.userId === viewer.id)) ? r.phone : undefined,
+  };
+}
+app.get('/api/requests', (req, res) => {
+  const { category, city } = req.query;
+  res.json(db.requests.filter((r) => r.status === 'open' && (!category || r.category === category) && (!city || r.city === city))
+    .sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
+});
+app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
+app.post('/api/requests', requireAuth, (req, res) => {
+  const b = req.body;
+  if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now() };
+  db.requests.push(r); save();
+  res.json(requestView(r, req.user));
+});
+app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.status === 'open');
+  if (!r) return res.status(404).json({ error: 'Заявка закрыта или не найдена' });
+  if (r.ownerId === req.user.id) return res.status(400).json({ error: 'Нельзя откликнуться на свою заявку' });
+  if (r.offers.some((o) => o.userId === req.user.id)) return res.status(400).json({ error: 'Вы уже откликнулись' });
+  const today = new Date().toDateString();
+  const used = db.requests.reduce((n, x) => n + x.offers.filter((o) => o.userId === req.user.id && new Date(o.createdAt).toDateString() === today).length, 0);
+  if (used >= limits(req.user).offersPerDay) return res.status(402).json({ error: `Бесплатно — ${FREE_LIMITS.offersPerDay} отклика в день. С PRO отклики без ограничений.`, needPro: true });
+  r.offers.push({ id: id(), userId: req.user.id, price: Math.max(0, Number(req.body.price) || 0), comment: String(req.body.comment || '').slice(0, 500), createdAt: now() });
+  save();
+  res.json(requestView(r, req.user));
+});
+app.post('/api/requests/:id/close', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!r) return res.status(404).json({ error: 'Не найдено' });
+  r.status = 'closed'; save();
+  res.json({ ok: true });
+});
+
+// ---------- Оплата PRO через Mbank QR ----------
+// 1) клиент выбирает тариф → 2) сканирует QR в приложении Mbank и платит →
+// 3) вводит код/номер квитанции от банка → 4) админ сверяет с поступлением в Mbank Бизнес и подтверждает.
+function addMonths(ts, m) { const d = new Date(ts); d.setMonth(d.getMonth() + m); return d.getTime(); }
+function activatePayment(p) {
+  if (p.activated) return;
+  const u = db.users.find((x) => x.id === p.userId);
+  const plan = PLANS.find((x) => x.id === p.planId);
+  if (!u || !plan) return;
+  u.proUntil = addMonths(Math.max(now(), u.proUntil || 0), plan.months);
+  p.activated = true;
+  save();
+}
+function revokePayment(p) {
+  if (!p.activated) return;
+  const u = db.users.find((x) => x.id === p.userId);
+  const plan = PLANS.find((x) => x.id === p.planId);
+  if (u && plan) u.proUntil = addMonths(u.proUntil, -plan.months);
+  p.activated = false;
+}
+const mbankInfo = () => ({ ...MBANK, qr: fs.existsSync(path.join(PUBLIC, 'mbank-qr.png')) ? '/mbank-qr.png' : null, autoApprove: undefined });
+const paymentView = (p) => ({ id: p.id, ref: p.ref, amount: p.amount, planName: PLANS.find((x) => x.id === p.planId)?.name, status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt, mbank: mbankInfo() });
+
+app.post('/api/payments/create', requireAuth, (req, res) => {
+  const plan = PLANS.find((x) => x.id === req.body.planId);
+  if (!plan) return res.status(400).json({ error: 'Тариф не найден' });
+  const p = { id: id(), ref: 'SM' + crypto.randomInt(10000, 100000), userId: req.user.id, planId: plan.id, amount: plan.price, provider: 'mbank', status: 'awaiting', createdAt: now() };
+  db.payments.push(p); save();
+  res.json({ paymentId: p.id });
+});
+app.get('/api/payments/:id', requireAuth, (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
+  if (!p) return res.status(404).json({ error: 'Платёж не найден' });
+  res.json(paymentView(p));
+});
+app.post('/api/payments/:id/code', requireAuth, (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
+  if (!p) return res.status(404).json({ error: 'Платёж не найден' });
+  if (!['awaiting', 'rejected'].includes(p.status)) return res.status(400).json({ error: 'Код уже отправлен' });
+  const code = String(req.body.code || '').trim().replace(/\s+/g, '');
+  if (!/^[A-Za-z0-9\-]{4,40}$/.test(code)) return res.status(400).json({ error: 'Введите код оплаты из чека или SMS Mbank (цифры и буквы)' });
+  if (db.payments.some((x) => x.id !== p.id && x.code === code && x.status !== 'rejected')) return res.status(400).json({ error: 'Этот код уже использован' });
+  Object.assign(p, { code, status: 'review', codeAt: now(), reason: '' });
+  if (MBANK.autoApprove) activatePayment(p);
+  save();
+  res.json(paymentView(p));
+});
+
+// --- Админ: проверка оплат
+app.get('/api/admin/payments', requireAdmin, (req, res) => {
+  const list = db.payments.filter((p) => p.status !== 'awaiting').sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 100)
+    .map((p) => { const u = db.users.find((x) => x.id === p.userId); return { ...paymentView(p), activated: !!p.activated, userName: u?.name, userPhone: u?.phone, codeAt: p.codeAt }; });
+  res.json(list);
+});
+app.post('/api/admin/payments/:id/approve', requireAdmin, (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Не найдено' });
+  activatePayment(p); p.status = 'paid'; p.paidAt = now(); save();
+  res.json({ ok: true });
+});
+app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Не найдено' });
+  revokePayment(p); p.status = 'rejected'; p.reason = String(req.body.reason || 'Оплата не найдена').slice(0, 200); save();
+  res.json({ ok: true });
+});
+
+app.listen(PORT, () => {
+  console.log(`Spetstehnika.kg запущен: http://localhost:${PORT}`);
+  console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
+});
+
+})(window.__demoRequire, window.__demoProcess, window.__demoBuffer, "/srv");
