@@ -210,10 +210,12 @@ const DOC_TYPES = ['Водительское удостоверение', 'Уд�
 const MAX_DOCS = 4;
 
 // ---------- Простая БД в JSON-файле ----------
-let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [] };
+let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [], reports: [] };
 if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
 db.requests.forEach((r) => (r.photos ||= []));
+db.reports ||= [];
+db.users.forEach((u) => (u.blocked ||= []));
 db.drivers.forEach((d) => { d.docs ||= []; d.docsStatus ||= 'none'; });
 let saveTimer = null;
 function save() {
@@ -331,6 +333,8 @@ if (!db.demoDrivers) {
   save();
 }
 
+db.users.forEach((u) => (u.blocked ||= [])); // и для только что созданных демо-пользователей
+
 const mask = (s) => s.includes('@') ? s.replace(/^(.{2}).*(@.*)$/, '$1***$2') : s.slice(0, 4) + ' *** ' + s.slice(-3);
 
 // ---------- Приложение ----------
@@ -343,7 +347,7 @@ app.use(express.static(PUBLIC));
 function auth(req, res, next) {
   const token = (req.headers.authorization || '').replace('Bearer ', '');
   const s = db.sessions[token];
-  req.user = s ? db.users.find((u) => u.id === s.userId) : null;
+  req.user = s ? db.users.find((u) => u.id === s.userId && !u.banned) || null : null;
   // Ключ посетителя для подсчёта уникальных просмотров/звонков
   const v = String(req.headers['x-visitor'] || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
   req.visitor = req.user ? 'u:' + req.user.id : v ? 'v:' + v : 'ip:' + sha(req.ip).slice(0, 16);
@@ -372,6 +376,14 @@ function listingView(l, withStats) {
   return { ...rest, views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
 }
 
+// Контент виден, если автор не забанен и зритель его не заблокировал
+const bannedIds = () => new Set(db.users.filter((u) => u.banned).map((u) => u.id));
+function visibleFor(viewer) {
+  const hide = bannedIds();
+  (viewer?.blocked || []).forEach((x) => hide.add(x));
+  return (ownerId) => !hide.has(ownerId);
+}
+
 // --- Справочники
 app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS }));
 
@@ -392,9 +404,10 @@ app.post('/api/auth/register', (req, res) => {
   if (!email || !validEmail(email)) return res.status(400).json({ error: 'Укажите email — на него придёт код, если забудете пароль' });
   const pe = passwordError(password); if (pe) return res.status(400).json({ error: pe });
   if (req.body.password2 !== undefined && req.body.password2 !== password) return res.status(400).json({ error: 'Пароли не совпадают' });
+  if (req.body.agree !== true) return res.status(400).json({ error: 'Примите правила площадки и политику конфиденциальности' });
   if (db.users.some((u) => u.phone === phone)) return res.status(400).json({ error: 'Этот номер уже зарегистрирован' });
   if (email && db.users.some((u) => u.email === email)) return res.status(400).json({ error: 'Этот email уже используется' });
-  const u = { id: id(), name, phone, email, password: hashPassword(password), createdAt: now(), proUntil: 0 };
+  const u = { id: id(), name, phone, email, password: hashPassword(password), createdAt: now(), proUntil: 0, blocked: [], agreedAt: now() };
   db.users.push(u);
   res.json({ token: newSession(u), user: publicUser(u) });
 });
@@ -402,6 +415,7 @@ app.post('/api/auth/login', (req, res) => {
   const login = String(req.body.phone || '').trim();
   const u = login.includes('@') ? db.users.find((x) => x.email === normEmail(login)) : db.users.find((x) => x.phone === normPhone(login));
   if (!u || !checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный телефон или пароль' });
+  if (u.banned) return res.status(403).json({ error: 'Аккаунт заблокирован за нарушение правил площадки' });
   res.json({ token: newSession(u), user: publicUser(u) });
 });
 app.post('/api/auth/logout', (req, res) => {
@@ -477,12 +491,14 @@ app.post('/api/me', requireAuth, (req, res) => {
 app.get('/api/users/:id', (req, res) => {
   const u = db.users.find((x) => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: 'Пользователь не найден' });
-  const reviews = db.reviews.filter((r) => r.targetId === u.id).sort((a, b) => b.createdAt - a.createdAt)
+  const vis = visibleFor(req.user);
+  const reviews = db.reviews.filter((r) => r.targetId === u.id && vis(r.authorId)).sort((a, b) => b.createdAt - a.createdAt)
     .map((r) => ({ ...r, authorName: db.users.find((x) => x.id === r.authorId)?.name || 'Пользователь', mine: req.user?.id === r.authorId }));
   res.json({
     id: u.id, name: u.name, pro: isPro(u), createdAt: u.createdAt,
     rating: ratingOf(u.id), stats: userStats(u.id), reviews,
-    listings: db.listings.filter((l) => l.ownerId === u.id && l.active).map((l) => listingView(l)),
+    listings: db.listings.filter((l) => l.ownerId === u.id && l.active && !l.adminHidden).map((l) => listingView(l)),
+    blocked: !!req.user?.blocked.includes(u.id), banned: !!u.banned,
   });
 });
 app.post('/api/users/:id/reviews', requireAuth, (req, res) => {
@@ -510,7 +526,8 @@ app.get('/api/listings', (req, res) => {
   const { q, category, city, deal } = req.query;
   const sort = req.query.sort || 'new';
   const qq = String(q || '').toLowerCase().trim();
-  let list = db.listings.filter((l) => l.active &&
+  const vis = visibleFor(req.user);
+  let list = db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
     (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal) &&
     (!qq || (l.title + ' ' + l.description).toLowerCase().includes(qq))).map((l) => listingView(l));
   list.sort((a, b) => (b.ownerPro - a.ownerPro) || // PRO всегда выше
@@ -556,6 +573,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
 app.post('/api/listings/:id/toggle', requireAuth, (req, res) => {
   const l = db.listings.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
   if (!l) return res.status(404).json({ error: 'Не найдено' });
+  if (l.adminHidden) return res.status(400).json({ error: 'Объявление снято модератором после жалобы' });
   if (!l.active && db.listings.filter((x) => x.ownerId === req.user.id && x.active).length >= limits(req.user).listings)
     return res.status(402).json({ error: 'Лимит активных объявлений. Подключите PRO.', needPro: true });
   l.active = !l.active; save();
@@ -582,7 +600,8 @@ function requestView(r, viewer) {
 }
 app.get('/api/requests', (req, res) => {
   const { category, city } = req.query;
-  res.json(db.requests.filter((r) => r.status === 'open' && (!category || r.category === category) && (!city || r.city === city))
+  const vis = visibleFor(req.user);
+  res.json(db.requests.filter((r) => r.status === 'open' && vis(r.ownerId) && (!category || r.category === category) && (!city || r.city === city))
     .sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
 });
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
@@ -647,7 +666,8 @@ app.get('/api/drivers', (req, res) => {
   const minExp = Number(req.query.minExp) || 0;
   const qq = String(req.query.q || '').toLowerCase().trim();
   const verified = req.query.verified === '1';
-  const list = db.drivers.filter((d) => d.active && (!category || d.categories.includes(category)) && (!city || d.city === city) && d.experience >= minExp &&
+  const vis = visibleFor(req.user);
+  const list = db.drivers.filter((d) => d.active && !d.adminHidden && vis(d.ownerId) && (!category || d.categories.includes(category)) && (!city || d.city === city) && d.experience >= minExp &&
     (!verified || d.docsStatus === 'verified') &&
     (!qq || (d.name + ' ' + d.about + ' ' + d.licenses.join(' ')).toLowerCase().includes(qq)))
     .map((d) => driverView(d, req.user))
@@ -733,6 +753,7 @@ app.delete('/api/my/driver/docs/:docId', requireAuth, (req, res) => {
 app.post('/api/my/driver/toggle', requireAuth, (req, res) => {
   const d = db.drivers.find((x) => x.ownerId === req.user.id);
   if (!d) return res.status(404).json({ error: 'Анкета не найдена' });
+  if (d.adminHidden) return res.status(400).json({ error: 'Анкета скрыта модератором после жалобы' });
   d.active = !d.active; save();
   res.json({ ok: true, active: d.active });
 });
@@ -741,6 +762,90 @@ app.delete('/api/my/driver', requireAuth, (req, res) => {
   if (i < 0) return res.status(404).json({ error: 'Анкета не найдена' });
   db.drivers[i].docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true }));
   db.drivers.splice(i, 1); save();
+  res.json({ ok: true });
+});
+
+// --- Удаление аккаунта (требование App Store и Google Play): удаляем профиль и весь контент
+app.delete('/api/me', requireAuth, (req, res) => {
+  const u = req.user;
+  if (!checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный пароль' });
+  const rmFiles = (urls) => urls.forEach((x) => x && x.startsWith('/uploads/') && fs.rmSync(path.join(UPLOADS, x.slice(9)), { force: true }));
+  db.listings.filter((l) => l.ownerId === u.id).forEach((l) => rmFiles(l.photos));
+  db.requests.filter((r) => r.ownerId === u.id).forEach((r) => rmFiles(r.photos));
+  db.drivers.filter((d) => d.ownerId === u.id).forEach((d) => { rmFiles([d.photo]); d.docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true })); });
+  db.listings = db.listings.filter((l) => l.ownerId !== u.id);
+  db.requests = db.requests.filter((r) => r.ownerId !== u.id);
+  db.requests.forEach((r) => (r.offers = r.offers.filter((o) => o.userId !== u.id)));
+  db.drivers = db.drivers.filter((d) => d.ownerId !== u.id);
+  db.reviews = db.reviews.filter((r) => r.authorId !== u.id && r.targetId !== u.id);
+  db.reports = db.reports.filter((r) => r.authorId !== u.id);
+  db.users.forEach((x) => (x.blocked = x.blocked.filter((b) => b !== u.id)));
+  for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
+  delete db.resets[u.id];
+  // Платежи храним для бухгалтерии, но без связи с удалённым человеком
+  db.payments.filter((p) => p.userId === u.id).forEach((p) => { p.userId = null; p.deletedUser = true; });
+  db.users = db.users.filter((x) => x.id !== u.id);
+  save();
+  res.json({ ok: true });
+});
+
+// --- Жалобы и блокировка (требование App Store для площадок с контентом пользователей)
+const REPORT_TYPES = ['listing', 'request', 'driver', 'review', 'user'];
+function reportTarget(type, tid) {
+  const col = { listing: db.listings, request: db.requests, driver: db.drivers, review: db.reviews, user: db.users }[type];
+  const item = col && col.find((x) => x.id === tid);
+  if (!item) return null;
+  const ownerId = type === 'user' ? item.id : type === 'review' ? item.authorId : item.ownerId;
+  const title = type === 'listing' ? item.title : type === 'request' ? item.description : type === 'driver' ? item.name + ': ' + item.about : type === 'review' ? item.text : item.name;
+  return { item, ownerId, title: String(title || '').slice(0, 200) };
+}
+app.post('/api/reports', requireAuth, (req, res) => {
+  const { type, id: tid } = req.body;
+  const reason = String(req.body.reason || '').trim().slice(0, 500);
+  if (!REPORT_TYPES.includes(type)) return res.status(400).json({ error: 'Неверная жалоба' });
+  const t = reportTarget(type, tid);
+  if (!t) return res.status(404).json({ error: 'Не найдено' });
+  if (!reason) return res.status(400).json({ error: 'Выберите причину жалобы' });
+  if (db.reports.some((r) => r.authorId === req.user.id && r.type === type && r.targetId === tid && r.status === 'open')) return res.json({ ok: true });
+  db.reports.push({ id: id(), authorId: req.user.id, type, targetId: tid, ownerId: t.ownerId, reason, status: 'open', createdAt: now() });
+  save();
+  res.json({ ok: true });
+});
+app.post('/api/users/:id/block', requireAuth, (req, res) => {
+  const target = db.users.find((x) => x.id === req.params.id);
+  if (!target || target.id === req.user.id) return res.status(400).json({ error: 'Нельзя заблокировать' });
+  const b = req.user.blocked, i = b.indexOf(target.id);
+  if (i >= 0) b.splice(i, 1); else b.push(target.id);
+  save();
+  res.json({ ok: true, blocked: i < 0 });
+});
+
+// --- Админ: жалобы
+app.get('/api/admin/reports', requireAdmin, (req, res) => {
+  res.json(db.reports.filter((r) => r.status === 'open').sort((a, b) => b.createdAt - a.createdAt).map((r) => {
+    const t = reportTarget(r.type, r.targetId);
+    const owner = db.users.find((u) => u.id === r.ownerId), author = db.users.find((u) => u.id === r.authorId);
+    return { ...r, title: t ? t.title : '(уже удалено)', ownerName: owner?.name || '', ownerPhone: owner?.phone || '', authorName: author?.name || '', exists: !!t };
+  }));
+});
+// action: hide — убрать контент; ban — заблокировать автора целиком; dismiss — жалоба не подтвердилась
+app.post('/api/admin/reports/:id', requireAdmin, (req, res) => {
+  const r = db.reports.find((x) => x.id === req.params.id);
+  if (!r) return res.status(404).json({ error: 'Не найдено' });
+  const action = req.body.action;
+  const t = reportTarget(r.type, r.targetId);
+  if (action === 'hide' && t) {
+    if (r.type === 'listing' || r.type === 'driver') Object.assign(t.item, { active: false, adminHidden: true });
+    if (r.type === 'request') t.item.status = 'closed';
+    if (r.type === 'review') db.reviews = db.reviews.filter((x) => x.id !== t.item.id);
+  }
+  if (action === 'ban') {
+    const u = db.users.find((x) => x.id === r.ownerId);
+    if (u && !isAdmin(u)) { u.banned = true; for (const [tok, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[tok]; }
+  }
+  // Закрываем все открытые жалобы на этот же объект
+  db.reports.filter((x) => x.status === 'open' && x.type === r.type && x.targetId === r.targetId).forEach((x) => { x.status = action === 'dismiss' ? 'dismissed' : 'resolved'; x.resolvedAt = now(); });
+  save();
   res.json({ ok: true });
 });
 

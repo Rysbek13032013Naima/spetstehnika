@@ -140,3 +140,10 @@ h3{font-size:15px;margin:14px 0 6px}
 .docrow .in{flex:1;min-width:0;font-size:14px}
 #docAdd{margin-top:8px}#docAdd label.btn{display:inline-flex;cursor:pointer}
 .check{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:500;margin:0 0 12px;cursor:pointer}.check input{width:18px;height:18px;margin:0}
+/* Жалобы, модальные окна */
+.linkbtn{background:none;border:0;padding:0;font:inherit;font-size:13px;color:var(--mut);cursor:pointer;text-decoration:underline}
+.modal{position:fixed;inset:0;z-index:40;background:#0008;display:flex;align-items:flex-end;justify-content:center}
+.modal .sheet{background:#fff;border-radius:18px 18px 0 0;padding:20px 16px calc(20px + env(safe-area-inset-bottom));width:100%;max-width:520px;max-height:90vh;overflow:auto}
+@media(min-width:768px){.modal{align-items:center}.modal .sheet{border-radius:18px}}
+/* Приложение для iPhone: без ссылок на покупку PRO */
+.ios-app a[href="#/pro"]{display:none!important}

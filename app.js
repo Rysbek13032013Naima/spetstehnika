@@ -1,6 +1,8 @@
 // Spetstehnika.kg — клиентская часть (без фреймворков)
 const $app = document.getElementById('app');
 let META = null, ME = null;
+const IOS_APP = window.Capacitor?.getPlatform?.() === 'ios';
+if (IOS_APP) document.documentElement.classList.add('ios-app');
 const state = { q: '', category: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -30,7 +32,8 @@ async function loadMe() {
   try { ME = await api('/api/me'); } catch (e) { if (e.status === 401) localStorage.removeItem('token'); ME = null; }
 }
 function handleErr(e) {
-  if (e.needPro) { if (confirm(e.message + '\n\nПерейти к тарифам PRO?')) location.hash = '#/pro'; }
+  if (e.needPro && IOS_APP) toast('Достигнут лимит бесплатного тарифа');
+  else if (e.needPro) { if (confirm(e.message + '\n\nПерейти к тарифам PRO?')) location.hash = '#/pro'; }
   else toast(e.message);
 }
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
@@ -47,6 +50,34 @@ document.addEventListener('click', (e) => {
   box.innerHTML = `<img src="${esc(img.src)}" alt=""><button aria-label="Закрыть">✕</button>`;
   box.onclick = () => box.remove();
   document.body.appendChild(box);
+});
+// Модальное окно (жалоба, удаление аккаунта)
+function modal(html) {
+  const box = document.createElement('div'); box.className = 'modal';
+  box.innerHTML = `<div class="sheet">${html}</div>`;
+  box.onclick = (e) => { if (e.target === box) box.remove(); };
+  document.body.appendChild(box);
+  return box;
+}
+const REPORT_REASONS = ['Мошенничество или обман', 'Оскорбления или неприемлемый контент', 'Спам или реклама', 'Неверная информация', 'Другое'];
+const reportBtn = (type, rid, label = 'Пожаловаться') => `<button type="button" class="linkbtn" data-report="${type}" data-rid="${rid}">⚠️ ${label}</button>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-report]');
+  if (!b) return;
+  e.preventDefault();
+  if (!ME) return needLogin(location.hash);
+  const m = modal(`<h2 style="margin-top:0">Пожаловаться</h2><p class="muted">Модератор проверит жалобу и удалит нарушение. Автор не узнает, кто пожаловался.</p>
+    <form id="repf">${REPORT_REASONS.map((r, i) => `<label class="check"><input type="radio" name="reason" value="${esc(r)}" ${i ? '' : 'checked'}> ${esc(r)}</label>`).join('')}
+    <textarea name="text" placeholder="Подробнее (необязательно)" style="min-height:70px"></textarea>
+    <div class="row" style="margin-top:12px"><button type="button" class="btn ghost" id="repCancel">Отмена</button><button class="btn">Отправить</button></div></form>`);
+  m.querySelector('#repCancel').onclick = () => m.remove();
+  m.querySelector('#repf').onsubmit = async (ev) => {
+    ev.preventDefault(); const f = ev.target;
+    try {
+      await api('/api/reports', { method: 'POST', body: { type: b.dataset.report, id: b.dataset.rid, reason: f.reason.value + (f.text.value.trim() ? ': ' + f.text.value.trim() : '') } });
+      m.remove(); toast('Спасибо! Жалоба отправлена модератору');
+    } catch (err) { toast(err.message); }
+  };
 });
 function bindPhotoPicker(boxId, inputId, photos, max, limitMsg) {
   const box = document.getElementById(boxId);
@@ -129,7 +160,7 @@ async function pageListing(id) {
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
       <p><span class="tag">${c.icon} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
-      <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>
+      <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
     <a class="box seller" href="#/user/${l.ownerId}">
       <div class="ava">👤</div>
@@ -158,6 +189,9 @@ async function pageUser(id) {
       <div class="big-rating">${u.rating.count ? `<span class="stars">${stars(u.rating.avg)}</span> <b>${u.rating.avg.toFixed(1)}</b> <span class="muted">· ${u.rating.count} отзыв(ов)</span>` : '<span class="muted">Пока нет отзывов</span>'}</div>
       <p class="muted">На Spetstehnika.kg с ${date(u.createdAt)}</p>
       ${statsHtml(u.stats)}
+      ${ME?.user.id === u.id ? '' : `<div class="row" style="margin-top:12px;justify-content:center;gap:14px">${reportBtn('user', u.id, 'Пожаловаться на пользователя')}
+        ${ME ? `<button type="button" class="linkbtn" id="blockBtn">${u.blocked ? '✅ Разблокировать' : '🚫 Заблокировать'}</button>` : ''}</div>
+        ${u.blocked ? '<p class="muted">Вы заблокировали этого пользователя: его объявления, заявки и отзывы скрыты от вас.</p>' : ''}`}
     </div>
     ${canReview ? `<form class="box" id="rvf"><b>${myReview ? 'Изменить ваш отзыв' : 'Оставить отзыв'}</b>
       <div class="star-pick" id="sp">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')}</div>
@@ -166,7 +200,7 @@ async function pageUser(id) {
       : !ME ? `<div class="box muted">Чтобы оставить отзыв, <a href="#/profile" style="color:var(--acc2)" onclick="sessionStorage.setItem('back','#/user/${u.id}')">войдите</a></div>` : ''}
     <h2>Отзывы</h2>
     ${u.reviews.length ? u.reviews.map((r) => `<div class="box review"><div class="hd"><b>${esc(r.authorName)}</b><span class="stars">${stars(r.rating)}</span></div>
-      ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || ME?.user.admin ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
+      ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || ME?.user.admin ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}${r.mine ? '' : ' · ' + reportBtn('review', r.id)}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
     <h2>Объявления (${u.listings.length})</h2><div class="grid">${u.listings.map(cardHtml).join('') || '<div class="muted">Нет активных объявлений</div>'}</div>`;
   if (canReview) {
     let rating = myReview?.rating || 0;
@@ -179,6 +213,11 @@ async function pageUser(id) {
       try { await api(`/api/users/${u.id}/reviews`, { method: 'POST', body: { rating, text: e.target.text.value } }); toast('Спасибо за отзыв!'); pageUser(u.id); } catch (err) { toast(err.message); }
     };
   }
+  const bb = document.getElementById('blockBtn');
+  if (bb) bb.onclick = async () => {
+    if (!u.blocked && !confirm(`Заблокировать «${u.name}»? Вы больше не увидите его объявления, заявки и отзывы.`)) return;
+    try { const r = await api(`/api/users/${u.id}/block`, { method: 'POST' }); toast(r.blocked ? 'Пользователь заблокирован' : 'Пользователь разблокирован'); pageUser(u.id); } catch (err) { toast(err.message); }
+  };
   document.querySelectorAll('[data-delrv]').forEach((a) => a.onclick = async (e) => { e.preventDefault(); if (confirm('Удалить отзыв?')) { await api('/api/reviews/' + a.dataset.delrv, { method: 'DELETE' }); pageUser(u.id); } });
 }
 
@@ -206,7 +245,7 @@ function reqHtml(r) {
   return `<div class="req"><div class="hd"><b>${c.icon} ${esc(c.name)}</b><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
     <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
-    <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}</div>
+    <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
     <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
 }
 function bindOffers(reload) {
@@ -227,7 +266,7 @@ async function pageNew(params) {
   if (t === 'driver') return pageDriverForm(html, city);
   if (t === 'listing') {
     const left = ME.limits.listings - ME.usage.listings;
-    if (!ME.user.pro) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
+    if (!ME.user.pro && !IOS_APP) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
     html += `<form id="lf" class="box">
       <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
@@ -238,7 +277,7 @@ async function pageNew(params) {
       <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
       <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
-      ${left <= 0 ? '<p class="muted">Лимит объявлений исчерпан. <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или снимите старое объявление в профиле.</p>' : ''}
+      ${left <= 0 ? `<p class="muted">Лимит объявлений исчерпан.${IOS_APP ? '' : ' <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или'} Снимите старое объявление в профиле.</p>` : ''}
     </form>`;
   } else {
     html += `<form id="rf" class="box">
@@ -341,7 +380,7 @@ async function pageDriver(id) {
         <div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus] || ''}${d.mine && d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) : ''}</div>
         <ul class="doclist">${d.docTypes.map((t) => `<li>${d.docsStatus === 'verified' ? '✅' : '📄'} ${esc(t)}</li>`).join('')}</ul>
         ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spetstehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
-      <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>
+      <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>${d.mine ? '' : reportBtn('driver', d.id)}
     </div>
     <a class="box seller" href="#/user/${d.ownerId}"><div class="ava">⭐</div><div style="flex:1"><b>Отзывы о водителе</b><div>${ratingHtml(d.rating)}</div></div><span class="muted">Открыть ›</span></a>
     ${d.mine ? `<div class="box"><b>Статистика анкеты</b>${statsHtml(d.stats)}<a class="btn ghost" href="#/new?t=driver" style="margin-top:10px">✏️ Изменить анкету</a></div>` : ''}
@@ -534,7 +573,7 @@ async function pageProfile() {
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
     ${u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
-    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: оплаты и документы водителей</a>' : ''}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <h2>Мои объявления</h2>
@@ -562,7 +601,22 @@ async function pageProfile() {
       ${r.status === 'open' ? `<button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
     <form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
-      <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>`;
+      <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>
+    <div class="box"><a href="terms.html" target="_blank" class="forgot" style="margin:0">📄 Правила площадки</a><br><a href="privacy.html" target="_blank" class="forgot">🔒 Политика конфиденциальности</a>
+      <br><button class="btn danger" id="delAcc" style="margin-top:14px">Удалить аккаунт</button>
+      <p class="muted" style="font-size:12px">Удалятся профиль, объявления, заявки, анкета водителя, документы и отзывы. Это нельзя отменить.</p></div>`;
+  document.getElementById('delAcc').onclick = () => {
+    const m = modal(`<h2 style="margin-top:0">Удалить аккаунт?</h2><p>Будут удалены профиль, объявления, заявки, анкета водителя, документы и отзывы. <b>Восстановить их будет нельзя.</b></p>
+      <form id="delf"><label>Введите пароль для подтверждения</label>${pwField('password', 'Ваш пароль', 'current-password')}
+      <div class="row" style="margin-top:12px"><button type="button" class="btn ghost" id="delCancel">Отмена</button><button class="btn danger">Удалить навсегда</button></div></form>`);
+    bindEyes();
+    m.querySelector('#delCancel').onclick = () => m.remove();
+    m.querySelector('#delf').onsubmit = async (e) => {
+      e.preventDefault();
+      try { await api('/api/me', { method: 'DELETE', body: { password: e.target.password.value } }); m.remove(); localStorage.removeItem('token'); ME = null; toast('Аккаунт удалён'); location.hash = '#/'; }
+      catch (err) { toast(err.message); }
+    };
+  };
   document.getElementById('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); localStorage.removeItem('token'); ME = null; route(); };
   document.getElementById('ef').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/me', { method: 'POST', body: { email: e.target.email.value } }); await loadMe(); toast('Email сохранён'); } catch (err) { toast(err.message); } };
   const act = (sel, fn) => document.querySelectorAll(sel).forEach((b) => b.onclick = async () => { try { await fn(b); await loadMe(); pageProfile(); } catch (e) { handleErr(e); } });
@@ -593,7 +647,8 @@ function pageAuth() {
       ${t === 'register' ? '<label>Email</label><input name="email" type="email" placeholder="you@mail.com" autocomplete="email" required><div class="muted" style="font-size:13px;margin-top:4px">Сюда придёт код, если забудете пароль</div>' : ''}
       <label>Пароль</label>${pwField('password', t === 'login' ? 'Ваш пароль' : 'Придумайте пароль', t === 'login' ? 'current-password' : 'new-password')}
       ${t === 'register' ? `<label>Повторите пароль</label>${pwField('password2', 'Ещё раз тот же пароль', 'new-password')}<div class="hints"></div>` : ''}
-      ${t === 'login' ? '<a href="#/reset" class="forgot">Забыли пароль?</a>' : ''}
+      ${t === 'login' ? '<a href="#/reset" class="forgot">Забыли пароль?</a>' : `<label class="check" style="margin-top:14px;align-items:flex-start"><input type="checkbox" name="agree" style="margin-top:2px">
+        <span>Принимаю <a href="terms.html" target="_blank" style="color:var(--acc2)">правила площадки</a> и <a href="privacy.html" target="_blank" style="color:var(--acc2)">политику конфиденциальности</a>. Оскорбления, мошенничество и недопустимый контент запрещены.</span></label>`}
       <br><button class="btn">${t === 'login' ? 'Войти' : 'Создать аккаунт'}</button></form>
     <p class="muted center">Регистрация бесплатная</p></div>`;
   bindEyes();
@@ -606,8 +661,9 @@ function pageAuth() {
       if (!f.name.value.trim()) return toast('Укажите имя');
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.value.trim())) return toast('Укажите email — на него придёт код, если забудете пароль');
       const err = pwCheck(f); if (err) return toast(err);
+      if (!f.agree.checked) return toast('Примите правила площадки');
     }
-    try { await afterLogin(await api('/api/auth/' + t, { method: 'POST', body: { name: f.name?.value, phone: f.phone.value, email: f.email?.value, password: f.password.value, password2: f.password2?.value } })); }
+    try { await afterLogin(await api('/api/auth/' + t, { method: 'POST', body: { name: f.name?.value, phone: f.phone.value, email: f.email?.value, password: f.password.value, password2: f.password2?.value, agree: f.agree?.checked } })); }
     catch (err) { toast(err.message); }
   };
 }
@@ -650,9 +706,18 @@ function pageReset() {
 
 async function pageAdmin() {
   if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
-  const [list, drv] = await Promise.all([api('/api/admin/payments'), api('/api/admin/drivers')]);
+  const [list, drv, reps] = await Promise.all([api('/api/admin/payments'), api('/api/admin/drivers'), api('/api/admin/reports')]);
+  const RT = { listing: '🚜 Объявление', request: '📋 Заявка', driver: '👷 Анкета водителя', review: '⭐ Отзыв', user: '👤 Пользователь' };
+  const link = (r) => ({ listing: '#/listing/', request: '#/requests', driver: '#/driver/', user: '#/user/', review: '#/user/' }[r.type]) + ({ listing: r.targetId, driver: r.targetId, user: r.targetId }[r.type] || (r.type === 'request' ? '' : r.ownerId));
   const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено' };
-  $app.innerHTML = `<h1>Документы водителей</h1><p class="muted">Проверьте, что документ читается и имя совпадает с анкетой. Нажмите на фото, чтобы увеличить.</p>
+  $app.innerHTML = `<h1>Жалобы ${reps.length ? `<span class="badge">${reps.length}</span>` : ''}</h1><p class="muted">Проверяйте жалобы в течение суток — это требование App Store.</p>
+    ${reps.length ? reps.map((r) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>${RT[r.type]}</b><span class="muted">${ago(r.createdAt)}</span></div>
+      <div class="desc" style="margin:6px 0">${r.exists ? `<a href="${link(r)}" style="text-decoration:underline">${esc(r.title) || '(без текста)'}</a>` : '<span class="muted">Уже удалено</span>'}</div>
+      <div class="muted">Автор: ${esc(r.ownerName)} ${r.ownerPhone ? '· ' + fmtPhone(r.ownerPhone) : ''}</div>
+      <div style="margin:6px 0">Причина: <b>${esc(r.reason)}</b> <span class="muted">— от ${esc(r.authorName)}</span></div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn sm" data-rep="${r.id}" data-act="hide">Удалить контент</button><button class="btn sm danger" data-rep="${r.id}" data-act="ban">Заблокировать автора</button><button class="btn sm ghost" data-rep="${r.id}" data-act="dismiss">Нет нарушения</button></div></div>`).join('')
+      : '<div class="box muted">Новых жалоб нет</div>'}
+    <h1 style="margin-top:24px">Документы водителей</h1><p class="muted">Проверьте, что документ читается и имя совпадает с анкетой. Нажмите на фото, чтобы увеличить.</p>
     ${drv.length ? drv.map((d) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><a href="#/driver/${d.id}"><b>${esc(d.name)}</b></a><span class="muted">стаж ${years(d.experience)} · ${esc(d.city)}</span></div>
       <div class="muted"><a href="tel:${esc(d.phone)}">${fmtPhone(d.phone)}</a></div>
       ${d.docs.map((x) => `<div class="docrow">${x.image ? `<img class="zoom" src="${esc(x.image)}" alt="">` : '<div class="noimgdoc">📄</div>'}<div class="in"><b>${esc(x.type)}</b><div class="muted">${date(x.at)}</div></div></div>`).join('')}
@@ -665,6 +730,10 @@ async function pageAdmin() {
       <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">PRO уже включён (авто)</span>' : ''}</div>
       ${p.reason ? `<div class="muted">Причина: ${esc(p.reason)}</div>` : ''}
       ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
+  document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = async () => {
+    if (b.dataset.act === 'ban' && !confirm('Заблокировать автора? Он не сможет войти, весь его контент скроется.')) return;
+    await api('/api/admin/reports/' + b.dataset.rep, { method: 'POST', body: { action: b.dataset.act } }); toast('Готово'); pageAdmin();
+  });
   document.querySelectorAll('[data-dok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/drivers/${b.dataset.dok}/verify`, { method: 'POST' }); toast('Отметка «Документы проверены» поставлена'); pageAdmin(); });
   document.querySelectorAll('[data-dno]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина (увидит водитель):', 'Документ не читается, загрузите чёткое фото'); if (reason === null) return; await api(`/api/admin/drivers/${b.dataset.dno}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
   document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Подтверждено, PRO включён'); pageAdmin(); });
@@ -708,6 +777,9 @@ async function saveQr(url) {
 }
 // В демо service worker отключён
 
+// В приложении для iPhone оплата не показывается (правила App Store)
+function pageNoPay() { $app.innerHTML = '<div class="empty"><div>⭐</div>Этот раздел недоступен в приложении для iPhone.<br><br><a class="btn sm" href="#/">На главную</a></div>'; }
+
 // ---------- Роутер ----------
 async function route() {
   const [p, qs] = (location.hash.slice(1) || '/').split('?');
@@ -717,7 +789,7 @@ async function route() {
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), new: () => pageNew(params), pro: pagePro, pay: () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
