@@ -577,6 +577,29 @@ app.post('/api/listings', requireAuth, (req, res) => {
   db.listings.push(l); save();
   res.json(listingView(l, true));
 });
+// Фото при редактировании: старые (свои пути) оставляем, новые (data:) сохраняем, убранные удаляем с диска
+function mergePhotos(oldPhotos, incoming, max) {
+  const list = (Array.isArray(incoming) ? incoming : []).slice(0, max);
+  const kept = list.map((p) => (typeof p === 'string' && p.startsWith('data:') ? savePhoto(p) : oldPhotos.includes(p) ? p : null)).filter(Boolean);
+  oldPhotos.filter((p) => !kept.includes(p) && p.startsWith('/uploads/')).forEach((p) => fs.rmSync(path.join(UPLOADS, p.slice(9)), { force: true }));
+  return kept;
+}
+// Редактирование своего объявления
+app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
+  const b = req.body;
+  const title = String(b.title || '').trim().slice(0, 100);
+  if (!title || !CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  Object.assign(l, {
+    title, category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
+    priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
+    photos: mergePhotos(l.photos, b.photos, limits(req.user).photos), updatedAt: now(),
+  });
+  save();
+  res.json(listingView(l, true));
+});
 app.post('/api/listings/:id/toggle', requireAuth, (req, res) => {
   const l = db.listings.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
   if (!l) return res.status(404).json({ error: 'Не найдено' });
@@ -618,6 +641,26 @@ app.post('/api/requests', requireAuth, (req, res) => {
   const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
     photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   db.requests.push(r); save();
+  res.json(requestView(r, req.user));
+});
+// Редактирование своей открытой заявки (отклики сохраняются)
+app.get('/api/my/requests/:id', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
+  res.json(requestView(r, req.user));
+});
+app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
+  if (r.status !== 'open') return res.status(400).json({ error: 'Закрытую заявку изменить нельзя' });
+  const b = req.body;
+  if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  Object.assign(r, {
+    category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0),
+    description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone,
+    photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
+  });
+  save();
   res.json(requestView(r, req.user));
 });
 app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
