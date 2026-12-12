@@ -147,3 +147,8 @@ h3{font-size:15px;margin:14px 0 6px}
 @media(min-width:768px){.modal{align-items:center}.modal .sheet{border-radius:18px}}
 /* Приложение для iPhone: без ссылок на покупку PRO */
 .ios-app a[href="#/pro"]{display:none!important}
+
+/* Тил которгуч */
+.langbtn{margin-left:auto;margin-right:12px;background:#f3f4f6;border:1px solid var(--ln);border-radius:20px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+@media(min-width:768px){.langbtn{order:2;margin:0 0 0 16px}}
+.mylist{flex-wrap:wrap}.mylist .in{flex:1 1 150px}.mylist .acts{display:flex;gap:6px;margin-left:auto}

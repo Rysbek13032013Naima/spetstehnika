@@ -21,7 +21,7 @@ function toast(msg, ms = 3000) {
   clearTimeout(toast.t); toast.t = setTimeout(() => (t.innerHTML = ''), ms);
 }
 async function api(url, opts = {}) {
-  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Visitor': visitor, ...(token() ? { Authorization: 'Bearer ' + token() } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const r = await fetch(url, { ...opts, headers: { 'Content-Type': 'application/json', 'X-Visitor': visitor, 'X-Lang': window.I18N?.lang || 'ru', ...(token() ? { Authorization: 'Bearer ' + token() } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(data.error || 'Ошибка'); e.needPro = data.needPro; e.status = r.status; throw e; }
   return data;
@@ -166,7 +166,7 @@ async function pageListing(id) {
       <div class="ava">👤</div>
       <div style="flex:1"><b>${esc(l.ownerName)}</b> ${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}<div>${ratingHtml(l.ownerRating)}</div></div>
       <span class="muted">Отзывы ›</span></a>
-    ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}</div>` : ''}
+    ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}<a class="btn ghost" href="#/edit-listing/${l.id}" style="margin-top:10px">✏️ Изменить объявление</a></div>` : ''}
     <div class="sticky-call" id="call"><button class="btn green" id="show">📞 Показать номер</button></div>`;
   document.getElementById('show').onclick = async () => {
     try {
@@ -320,6 +320,56 @@ async function pageNew(params) {
     };
   }
 }
+// ---------- Редактирование своего объявления и заявки ----------
+async function pageEditListing(id) {
+  if (!ME) return needLogin('#/edit-listing/' + id);
+  const l = await api('/api/listings/' + id);
+  if (!l.stats) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Можно изменить только своё объявление</div>');
+  let deal = l.deal;
+  const photos = [...l.photos];
+  $app.innerHTML = `<h1>Изменить объявление</h1><form id="lf" class="box">
+    <div class="seg" style="margin:0"><button type="button" data-d="rent" class="${deal === 'rent' ? 'on' : ''}">Сдаю в аренду</button><button type="button" data-d="sale" class="${deal === 'sale' ? 'on' : ''}">Продаю</button></div>
+    <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
+    <div class="row"><div><label>Техника *</label><select name="category">${opts(META.categories, l.category)}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
+    <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
+    <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
+    <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>
+    <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(l.phone || ME.user.phone)}">
+    <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
+    <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
+  document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
+  bindPhotoPicker('ph', 'pf', photos, ME.limits.photos);
+  document.getElementById('lf').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try {
+      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
+      toast('Изменения сохранены'); location.hash = '#/listing/' + id;
+    } catch (err) { handleErr(err); }
+  };
+}
+async function pageEditRequest(id) {
+  if (!ME) return needLogin('#/edit-request/' + id);
+  const r = await api('/api/my/requests/' + id);
+  if (r.status !== 'open') return ($app.innerHTML = '<div class="empty"><div>🔒</div>Закрытую заявку изменить нельзя</div>');
+  const photos = [...(r.photos || [])];
+  $app.innerHTML = `<h1>Изменить заявку</h1><form id="rf" class="box">
+    <div class="row"><div><label>Какая техника *</label><select name="category">${opts(META.categories, r.category)}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
+    <label>Что нужно сделать *</label><textarea name="description" required>${esc(r.description)}</textarea>
+    <div class="row"><div><label>Когда</label><input name="date" value="${esc(r.date || '')}" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${r.budget || ''}" placeholder="Необязательно"></div></div>
+    <label>Фото места работ (до ${META.requestPhotos})</label>
+    <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
+    <label>Телефон</label><input name="phone" type="tel" value="${esc(r.phone || ME.user.phone)}">
+    <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
+  bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
+  document.getElementById('rf').onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target;
+    try {
+      await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } });
+      toast('Изменения сохранены'); location.hash = '#/profile';
+    } catch (err) { handleErr(err); }
+  };
+}
+
 // ---------- Водители ----------
 const EXP_OPTS = [{ id: '', name: 'Любой стаж' }, { id: '1', name: 'Стаж от 1 года' }, { id: '3', name: 'от 3 лет' }, { id: '5', name: 'от 5 лет' }, { id: '10', name: 'от 10 лет' }];
 const years = (n) => n === 0 ? 'менее года' : `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет'}`;
@@ -334,7 +384,7 @@ function driverCard(d) {
     <div class="in"><div class="nm"><b>${esc(d.name)}</b>${d.ownerPro ? ' <span class="badge">⭐ PRO</span>' : ''}</div>
       ${verifiedBadge(d)}
       <div class="exp">Стаж: <b>${years(d.experience)}</b> · 📍 ${esc(d.city)}</div>
-      <div class="muted cats1">${d.categories.map((c) => cat(c).icon + ' ' + esc(cat(c).name)).join(', ')}</div>
+      <div class="muted cats1">${d.categories.map((c) => `<span>${cat(c).icon} ${esc(cat(c).name)}</span>`).join(', ')}</div>
       <div>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</div>
       <div class="price" style="font-size:15px">${salaryText(d)}</div>
       ${d.rating.count ? `<div class="rating sm"><span class="stars">★</span> ${d.rating.avg.toFixed(1)} <span class="muted">(${d.rating.count})</span></div>` : ''}</div></a>`;
@@ -581,8 +631,9 @@ async function pageProfile() {
       <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : cat(l.category).icon}</a>
       <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
+      <div class="acts"><a class="btn sm ghost" href="#/edit-listing/${l.id}" aria-label="Изменить">✏️</a>
       <button class="btn sm ghost" data-toggle="${l.id}">${l.active ? 'Снять' : 'Вернуть'}</button>
-      <button class="btn sm danger" data-del="${l.id}">✕</button></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
+      <button class="btn sm danger" data-del="${l.id}">✕</button></div></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
     <h2>Анкета водителя</h2>
     <div class="box">${drv ? `<div class="mylist" style="border:0;padding:0">
       <a href="#/driver/${drv.id}">${avatar(drv, 'dava')}</a>
@@ -594,11 +645,11 @@ async function pageProfile() {
       : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
     ${reqs.length ? reqs.map((r) => `<div class="req"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
-      <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
+      <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
-      ${r.status === 'open' ? `<button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
+      ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
     <form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
       <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>
@@ -785,15 +836,18 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
   } catch (e) { $app.innerHTML = `<div class="empty"><div>⚠️</div>${esc(e.message)}</div>`; }
 }
 window.addEventListener('hashchange', route);
-(async () => { META = await api('/api/meta'); await loadMe(); route(); })();
+// Тил которгуч: орусча ↔ кыргызча
+const langBtn = document.getElementById('langBtn');
+if (langBtn) { const ky = window.I18N?.lang === 'ky'; langBtn.textContent = ky ? '🌐 Русский' : '🌐 Кыргызча'; langBtn.onclick = () => window.I18N.setLang(ky ? 'ru' : 'ky'); }
+(async () => { await window.I18N?.ready; META = await api('/api/meta'); await loadMe(); route(); })();

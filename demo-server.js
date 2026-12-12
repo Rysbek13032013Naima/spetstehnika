@@ -342,6 +342,8 @@ const app = express();
 app.set('trust proxy', 1); // хостинг стоит за прокси: настоящий IP посетителя
 app.use(express.json({ limit: '25mb' }));
 app.use('/uploads', express.static(UPLOADS, { maxAge: '7d' }));
+// Сөздүктү мобилдик колдонмо (жана анын веб-версиясы) башка даректен окуйт
+app.use('/i18n', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
 app.use(express.static(PUBLIC));
 
 function auth(req, res, next) {
@@ -358,7 +360,7 @@ const requireAdmin = (req, res, next) => (isAdmin(req.user) ? next() : res.statu
 // Мобильное приложение (и его веб-версия при разработке) обращается к API с другого адреса.
 // Вход по токену в заголовке, без cookies, поэтому открытый CORS безопасен.
 app.use('/api', (req, res, next) => {
-  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Visitor', 'Access-Control-Allow-Methods': 'GET, POST, DELETE' });
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Visitor, X-Lang', 'Access-Control-Allow-Methods': 'GET, POST, DELETE' });
   if (req.method === 'OPTIONS') return res.sendStatus(204);
   next();
 });
@@ -446,8 +448,9 @@ app.post('/api/auth/forgot', async (req, res) => {
   const code = String(crypto.randomInt(100000, 1000000));
   db.resets[u.id] = { hash: sha(code), exp: now() + 15 * 60e3, tries: 0, sentAt: now() };
   save();
-  const text = `Spetstehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
-  const r = await notify.sendEmail(u.email, 'Восстановление пароля — Spetstehnika.kg', text);
+  const ky = req.headers['x-lang'] === 'ky';
+  const text = ky ? `Spetstehnika.kg: сырсөздү калыбына келтирүү коду ${code}. Аны эч кимге айтпаңыз.` : `Spetstehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
+  const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Spetstehnika.kg' : 'Восстановление пароля — Spetstehnika.kg', text);
   if (!r.ok) {
     console.error(`[EMAIL не отправлено] ${r.error}`);
     console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
