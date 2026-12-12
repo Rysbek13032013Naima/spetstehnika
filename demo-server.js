@@ -80,7 +80,7 @@
       use(prefix, ...fns) { if (typeof prefix === 'function') { fns = [prefix, ...fns]; prefix = ''; } stack.push({ prefix, fns }); },
       handle(req) {
         return new Promise((resolve) => {
-          const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(o) { resolve({ status: this.statusCode, body: o }); } };
+          const res = { statusCode: 200, set() { return this; }, sendStatus(c) { resolve({ status: c, body: null }); }, status(c) { this.statusCode = c; return this; }, json(o) { resolve({ status: this.statusCode, body: o }); } };
           const chain = [];
           for (const l of stack) {
             const params = l.method ? (l.method === req.method ? match(l.path, req.path) : null) : (req.path.startsWith(l.prefix) ? {} : null);
@@ -355,6 +355,13 @@ function auth(req, res, next) {
 }
 const requireAuth = (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Войдите в аккаунт' }));
 const requireAdmin = (req, res, next) => (isAdmin(req.user) ? next() : res.status(403).json({ error: 'Нет доступа' }));
+// Мобильное приложение (и его веб-версия при разработке) обращается к API с другого адреса.
+// Вход по токену в заголовке, без cookies, поэтому открытый CORS безопасен.
+app.use('/api', (req, res, next) => {
+  res.set({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Visitor', 'Access-Control-Allow-Methods': 'GET, POST, DELETE' });
+  if (req.method === 'OPTIONS') return res.sendStatus(204);
+  next();
+});
 app.use('/api', auth);
 
 function savePhoto(dataUrl) {
