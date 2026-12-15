@@ -144,7 +144,7 @@
 })();
 
 ;(function (require, process, Buffer, __dirname) {
-// Spetstehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
+// Spectehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
 const notify = require('./notify'); // первым: загружает настройки из .env
 const finik = require('./finik'); // оплата картой банка/QR с автоматическим подтверждением
 const express = require('express');
@@ -180,16 +180,35 @@ fs.mkdirSync(PRIVATE, { recursive: true });
 // ---------- Справочники ----------
 const CATEGORIES = [
   { id: 'excavator', name: 'Экскаватор', icon: '🚜' },
+  { id: 'mini_excavator', name: 'Мини-экскаватор', icon: '🚜' },
+  { id: 'backhoe', name: 'Петушок (экскаватор-погрузчик)', icon: '🐓' },
   { id: 'loader', name: 'Погрузчик', icon: '🏗️' },
+  { id: 'mini_loader', name: 'Мини-погрузчик', icon: '🚜' },
   { id: 'crane', name: 'Автокран', icon: '🏗' },
   { id: 'dump', name: 'Самосвал', icon: '🚚' },
   { id: 'bulldozer', name: 'Бульдозер', icon: '🚧' },
   { id: 'manipulator', name: 'Манипулятор', icon: '🦾' },
   { id: 'lift', name: 'Автовышка', icon: '🪜' },
+  { id: 'grader', name: 'Грейдер', icon: '🛣️' },
   { id: 'roller', name: 'Каток', icon: '🛞' },
+  { id: 'paver', name: 'Асфальтоукладчик', icon: '🛣️' },
+  { id: 'milling', name: 'Дорожная фреза', icon: '⚙️' },
+  { id: 'mixer', name: 'Автомиксер', icon: '🌀' },
+  { id: 'concrete_pump', name: 'Бетононасос', icon: '🧱' },
+  { id: 'cement', name: 'Цементовоз', icon: '🚛' },
+  { id: 'truck', name: 'Грузовик', icon: '🚚' },
+  { id: 'lowboy', name: 'Трал', icon: '🚛' },
+  { id: 'container', name: 'Контейнеровоз', icon: '📦' },
   { id: 'tow', name: 'Эвакуатор', icon: '🚛' },
-  { id: 'mixer', name: 'Миксер', icon: '🌀' },
+  { id: 'tank', name: 'Автоцистерна', icon: '💧' },
+  { id: 'fuel', name: 'Бензовоз', icon: '⛽' },
+  { id: 'garbage', name: 'Мусоровоз', icon: '🗑️' },
   { id: 'tractor', name: 'Трактор', icon: '🚜' },
+  { id: 'hammer', name: 'Гидромолот', icon: '🔨' },
+  { id: 'grapple', name: 'Грейфер', icon: '🪝' },
+  { id: 'drill', name: 'Ямобур', icon: '🕳️' },
+  { id: 'trencher', name: 'Траншеекопатель', icon: '⛏️' },
+  { id: 'generator', name: 'Генератор', icon: '🔌' },
   { id: 'other', name: 'Другое', icon: '⚙️' },
 ];
 const CITIES = ['Бишкек', 'Ош', 'Джалал-Абад', 'Каракол', 'Токмок', 'Кара-Балта', 'Нарын', 'Талас', 'Баткен', 'Чолпон-Ата'];
@@ -286,7 +305,7 @@ function addDemoRequestsAndDrivers(a, b) {
 function addDemoListings(a, b) {
   const mk = (u, o) => db.listings.push({ id: id(), ownerId: u.id, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now() - Math.random() * 5 * 864e5, phone: u.phone, priceUnit: '', ...o, photos: o.photos.map((p) => '/demo/' + p) });
   // Аренда
-  mk(a, { title: 'Экскаватор-погрузчик JCB 3CX, опытный оператор', category: 'excavator', city: 'Бишкек', deal: 'rent', price: 2500, priceUnit: 'час', photos: ['jcb-3cx.jpg'], description: 'Копка траншей, котлованов, планировка. Выезд в любое время.' });
+  mk(a, { title: 'Экскаватор-погрузчик JCB 3CX, опытный оператор', category: 'backhoe', city: 'Бишкек', deal: 'rent', price: 2500, priceUnit: 'час', photos: ['jcb-3cx.jpg'], description: 'Копка траншей, котлованов, планировка. Выезд в любое время.' });
   mk(a, { title: 'Автокран Liebherr, стрела 60 м', category: 'crane', city: 'Бишкек', deal: 'rent', price: 45000, priceUnit: 'смена', photos: ['crane-ltm.jpg'], description: 'Монтаж конструкций, погрузка, разгрузка. Работаем с допуском.' });
   mk(b, { title: 'Самосвал Howo 25 т — песок, щебень, вывоз мусора', category: 'dump', city: 'Ош', deal: 'rent', price: 3000, priceUnit: 'рейс', photos: ['howo-dump.jpg'], description: 'Доставка сыпучих материалов по городу и области.' });
   mk(a, { title: 'Бетономиксер 9 м³, доставка бетона', category: 'mixer', city: 'Бишкек', deal: 'rent', price: 4000, priceUnit: 'рейс', photos: ['mixer.jpg'], description: 'Доставка бетона на объект, по городу и пригороду.' });
@@ -454,8 +473,8 @@ app.post('/api/auth/forgot', async (req, res) => {
   db.resets[u.id] = { hash: sha(code), exp: now() + 15 * 60e3, tries: 0, sentAt: now() };
   save();
   const ky = req.headers['x-lang'] === 'ky';
-  const text = ky ? `Spetstehnika.kg: сырсөздү калыбына келтирүү коду ${code}. Аны эч кимге айтпаңыз.` : `Spetstehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
-  const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Spetstehnika.kg' : 'Восстановление пароля — Spetstehnika.kg', text);
+  const text = ky ? `Spectehnika.kg: сырсөздү калыбына келтирүү коду ${code}. Аны эч кимге айтпаңыз.` : `Spectehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
+  const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Spectehnika.kg' : 'Восстановление пароля — Spectehnika.kg', text);
   if (!r.ok) {
     console.error(`[EMAIL не отправлено] ${r.error}`);
     console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
@@ -544,7 +563,7 @@ app.get('/api/listings', (req, res) => {
   const vis = visibleFor(req.user);
   let list = db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
     (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal) &&
-    (!qq || (l.title + ' ' + l.description).toLowerCase().includes(qq))).map((l) => listingView(l));
+    (!qq || (l.title + ' ' + l.description + ' ' + (CATEGORIES.find((c) => c.id === l.category) || {}).name).toLowerCase().includes(qq))).map((l) => listingView(l));
   list.sort((a, b) => (b.top - a.top) || (b.ownerPro - a.ownerPro) || // сначала ТОП, затем PRO
     (sort === 'cheap' ? a.price - b.price : sort === 'expensive' ? b.price - a.price : sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt));
   res.json(list.slice(0, 200));
@@ -993,7 +1012,7 @@ app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
   try {
     const url = await finik.createPayment({
       paymentId, amount: p.amount, lang: req.headers['x-lang'], redirectPath: '/paid.html?id=' + p.id,
-      title: 'Spetstehnika.kg ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
+      title: 'Spectehnika.kg ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
     });
     // Прежние номера храним: клиент мог оплатить по старой ссылке
     Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now() });
@@ -1069,7 +1088,7 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Spetstehnika.kg запущен: http://localhost:${PORT}`);
+  console.log(`Spectehnika.kg запущен: http://localhost:${PORT}`);
   console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает Mbank QR с проверкой админом (см. README)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });

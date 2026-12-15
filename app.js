@@ -1,4 +1,4 @@
-// Spetstehnika.kg — клиентская часть (без фреймворков)
+// Spectehnika.kg — клиентская часть (без фреймворков)
 const $app = document.getElementById('app');
 let META = null, ME = null;
 const IOS_APP = window.Capacitor?.getPlatform?.() === 'ios';
@@ -166,10 +166,12 @@ function cardHtml(l) {
 }
 
 // ---------- Страницы ----------
+// Категорий много: делим их на ряды, чтобы меньше листать вбок
+const inRows = (list, n) => { const size = Math.ceil(list.length / n); return Array.from({ length: n }, (_, i) => list.slice(i * size, (i + 1) * size)); };
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
     <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button></form>
-    <div class="cats">${[{ id: '', name: 'Все', icon: '' }, ...META.categories].map((c) => `<span class="chip ${state.category === c.id ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>
+    <div class="cats">${inRows([{ id: '', name: 'Все', icon: '' }, ...META.categories], 3).map((row) => `<div>${row.map((c) => `<span class="chip ${state.category === c.id ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>`).join('')}</div>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
       <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
@@ -193,7 +195,7 @@ async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
   const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg">${c.icon}</div>`;
-  const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spetstehnika.kg`;
+  const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
   $app.innerHTML = `
     <div class="box">
       <div class="gallery">${gal}</div>
@@ -229,7 +231,7 @@ async function pageUser(id) {
       <div style="font-size:56px">👤</div>
       <h1 style="margin:4px 0">${esc(u.name)} ${u.pro ? '<span class="badge">⭐ PRO</span>' : ''}</h1>
       <div class="big-rating">${u.rating.count ? `<span class="stars">${stars(u.rating.avg)}</span> <b>${u.rating.avg.toFixed(1)}</b> <span class="muted">· ${u.rating.count} отзыв(ов)</span>` : '<span class="muted">Пока нет отзывов</span>'}</div>
-      <p class="muted">На Spetstehnika.kg с ${date(u.createdAt)}</p>
+      <p class="muted">На Spectehnika.kg с ${date(u.createdAt)}</p>
       ${statsHtml(u.stats)}
       ${ME?.user.id === u.id ? '' : `<div class="row" style="margin-top:12px;justify-content:center;gap:14px">${reportBtn('user', u.id, 'Пожаловаться на пользователя')}
         ${ME ? `<button type="button" class="linkbtn" id="blockBtn">${u.blocked ? '✅ Разблокировать' : '🚫 Заблокировать'}</button>` : ''}</div>
@@ -455,7 +457,7 @@ async function pageDrivers() {
 
 async function pageDriver(id) {
   const d = await api('/api/drivers/' + id);
-  const msg = `Здравствуйте! Нашёл вашу анкету водителя на Spetstehnika.kg`;
+  const msg = `Здравствуйте! Нашёл вашу анкету водителя на Spectehnika.kg`;
   $app.innerHTML = `
     <div class="box">
       <div style="display:flex;gap:14px;align-items:center">${avatar(d, 'dava big')}
@@ -472,7 +474,7 @@ async function pageDriver(id) {
       ${d.docTypes.length && (d.docsStatus === 'verified' || d.mine) ? `<h3>Документы</h3>
         <div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus] || ''}${d.mine && d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) : ''}</div>
         <ul class="doclist">${d.docTypes.map((t) => `<li>${d.docsStatus === 'verified' ? '✅' : '📄'} ${esc(t)}</li>`).join('')}</ul>
-        ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spetstehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
+        ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spectehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
       <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>${d.mine ? '' : reportBtn('driver', d.id)}
     </div>
     <a class="box seller" href="#/user/${d.ownerId}"><div class="ava">⭐</div><div style="flex:1"><b>Отзывы о водителе</b><div>${ratingHtml(d.rating)}</div></div><span class="muted">Открыть ›</span></a>
@@ -592,7 +594,7 @@ function resize(file) {
 async function pagePro() {
   const pro = ME?.user.pro;
   $app.innerHTML = `
-    <div class="hero"><h1>⭐ Spetstehnika.kg PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
+    <div class="hero"><h1>⭐ Spectehnika.kg PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
     ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
     <div class="plans">${META.plans.map((p) => `<div class="plan ${p.badge ? 'best' : ''}">${p.badge ? `<span class="badge">${p.badge}</span>` : ''}
       <b>${esc(p.name)}</b><div class="sum">${money(p.price)}</div><div class="muted" style="margin:-8px 0 12px">${Math.round(p.price / p.months)} сом в месяц</div>
@@ -863,7 +865,7 @@ function renderInstall() {
   if (!slot) return;
   let hidden = false; try { hidden = localStorage.getItem('installHidden') === '1'; } catch {}
   if (isStandalone() || hidden || (!installEvt && !isIOS)) return (slot.innerHTML = '');
-  slot.innerHTML = `<div class="install"><img src="icons/icon-192.png" alt=""><div style="flex:1"><b>Приложение Spetstehnika.kg</b>
+  slot.innerHTML = `<div class="install"><img src="icons/icon-192.png" alt=""><div style="flex:1"><b>Приложение Spectehnika.kg</b>
     <div class="muted" style="font-size:13px">${installEvt ? 'Иконка на главном экране, открывается в один тап' : 'Нажмите <b>Поделиться</b> <span style="font-size:15px">⎋</span> внизу Safari → <b>«На экран Домой»</b>'}</div></div>
     ${installEvt ? '<button class="btn sm" id="instBtn">Установить</button>' : ''}<button class="x" id="instX" aria-label="Скрыть">✕</button></div>`;
   document.getElementById('instX').onclick = () => { try { localStorage.setItem('installHidden', '1'); } catch {} slot.innerHTML = ''; };
