@@ -105,7 +105,7 @@
   express.json = () => (req, res, next) => next();
   express.static = () => (req, res, next) => next();
 
-  const modules = { express, crypto: nodeCrypto, fs, path, './notify': notify };
+  const modules = { express, crypto: nodeCrypto, fs, path, './notify': notify, './finik': { ready: () => false, readWebhook: () => null } };
   window.__demoRequire = (name) => modules[name];
   window.__demoBuffer = Buffer;
   window.__demoProcess = { env: {} };
@@ -146,6 +146,7 @@
 ;(function (require, process, Buffer, __dirname) {
 // Spetstehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
 const notify = require('./notify'); // первым: загружает настройки из .env
+const finik = require('./finik'); // оплата картой банка/QR с автоматическим подтверждением
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -197,6 +198,8 @@ const PLANS = [
   { id: 'pro3', name: 'PRO на 3 месяца', months: 3, price: 2490, badge: 'Выгодно' },
   { id: 'pro12', name: 'PRO на 12 месяцев', months: 12, price: 7990, badge: '-33%' },
 ];
+// VIP: заявка клиента поднимается в самый верх списка на несколько дней
+const VIP = { price: Number(process.env.VIP_PRICE) || 149, days: Number(process.env.VIP_DAYS) || 3 };
 const FREE_LIMITS = { listings: 1, offersPerDay: 3, photos: 3 };
 const PRO_LIMITS = { listings: 50, offersPerDay: 1000, photos: 10 };
 const STAT_TYPES = ['view', 'phone', 'call', 'wa'];
@@ -394,7 +397,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, finik: finik.ready() }));
 
 // --- Авторизация
 function newSession(u) {
@@ -624,7 +627,7 @@ function requestView(r, viewer) {
   const mine = viewer && r.ownerId === viewer.id;
   const owner = db.users.find((u) => u.id === r.ownerId);
   return {
-    ...r, ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine,
+    ...r, ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(),
     offersCount: r.offers.length,
     myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
     offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
@@ -635,7 +638,7 @@ app.get('/api/requests', (req, res) => {
   const { category, city } = req.query;
   const vis = visibleFor(req.user);
   res.json(db.requests.filter((r) => r.status === 'open' && vis(r.ownerId) && (!category || r.category === category) && (!city || r.city === city))
-    .sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
+    .sort((a, b) => ((b.vipUntil > now()) - (a.vipUntil > now())) || b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
 });
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
 app.post('/api/requests', requireAuth, (req, res) => {
@@ -902,34 +905,64 @@ app.post('/api/admin/reports/:id', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
-// ---------- Оплата PRO через Mbank QR ----------
-// 1) клиент выбирает тариф → 2) сканирует QR в приложении Mbank и платит →
-// 3) вводит код/номер квитанции от банка → 4) админ сверяет с поступлением в Mbank Бизнес и подтверждает.
+// ---------- Оплата: PRO и VIP-продвижение заявки ----------
+// Finik (если настроен): клиент платит на странице Finik из любого банка → Finik присылает уведомление → включается само.
+// Mbank QR (запасной способ): клиент вводит код из чека → админ сверяет с поступлением и подтверждает.
 function addMonths(ts, m) { const d = new Date(ts); d.setMonth(d.getMonth() + m); return d.getTime(); }
+const payPlan = (p) => PLANS.find((x) => x.id === p.planId);
+const payTitle = (p) => (p.kind === 'vip' ? 'VIP-продвижение заявки' : payPlan(p)?.name || 'PRO');
 function activatePayment(p) {
   if (p.activated) return;
-  const u = db.users.find((x) => x.id === p.userId);
-  const plan = PLANS.find((x) => x.id === p.planId);
-  if (!u || !plan) return;
-  u.proUntil = addMonths(Math.max(now(), u.proUntil || 0), plan.months);
+  if (p.kind === 'vip') {
+    const r = db.requests.find((x) => x.id === p.requestId);
+    if (!r) return;
+    r.vipUntil = Math.max(now(), r.vipUntil || 0) + p.days * 864e5;
+  } else {
+    const u = db.users.find((x) => x.id === p.userId), plan = payPlan(p);
+    if (!u || !plan) return;
+    u.proUntil = addMonths(Math.max(now(), u.proUntil || 0), plan.months);
+  }
   p.activated = true;
   save();
 }
 function revokePayment(p) {
   if (!p.activated) return;
-  const u = db.users.find((x) => x.id === p.userId);
-  const plan = PLANS.find((x) => x.id === p.planId);
-  if (u && plan) u.proUntil = addMonths(u.proUntil, -plan.months);
+  if (p.kind === 'vip') {
+    const r = db.requests.find((x) => x.id === p.requestId);
+    if (r) r.vipUntil -= p.days * 864e5;
+  } else {
+    const u = db.users.find((x) => x.id === p.userId), plan = payPlan(p);
+    if (u && plan) u.proUntil = addMonths(u.proUntil, -plan.months);
+  }
   p.activated = false;
 }
 const mbankInfo = () => ({ ...MBANK, qr: fs.existsSync(path.join(PUBLIC, 'mbank-qr.png')) ? '/mbank-qr.png' : null, autoApprove: undefined });
-const paymentView = (p) => ({ id: p.id, ref: p.ref, amount: p.amount, planName: PLANS.find((x) => x.id === p.planId)?.name, status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt, mbank: mbankInfo() });
+const paymentView = (p) => ({
+  id: p.id, ref: p.ref, kind: p.kind || 'pro', amount: p.amount, planName: payTitle(p), status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt,
+  days: p.days, until: p.kind === 'vip' ? db.requests.find((x) => x.id === p.requestId)?.vipUntil : undefined,
+  about: p.kind === 'vip' ? String(db.requests.find((x) => x.id === p.requestId)?.description || '').slice(0, 120) : '',
+  provider: p.provider, finik: finik.ready(), mbank: mbankInfo(),
+});
 
 app.post('/api/payments/create', requireAuth, (req, res) => {
-  const plan = PLANS.find((x) => x.id === req.body.planId);
-  if (!plan) return res.status(400).json({ error: 'Тариф не найден' });
-  const p = { id: id(), ref: 'SM' + crypto.randomInt(10000, 100000), userId: req.user.id, planId: plan.id, amount: plan.price, provider: 'mbank', status: 'awaiting', createdAt: now() };
-  db.payments.push(p); save();
+  const { planId, requestId } = req.body;
+  let fields;
+  if (requestId) {
+    const r = db.requests.find((x) => x.id === requestId && x.ownerId === req.user.id);
+    if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
+    if (r.status !== 'open') return res.status(400).json({ error: 'Продвигать можно только открытую заявку' });
+    fields = { kind: 'vip', requestId: r.id, amount: VIP.price, days: VIP.days };
+  } else {
+    const plan = PLANS.find((x) => x.id === planId);
+    if (!plan) return res.status(400).json({ error: 'Тариф не найден' });
+    fields = { kind: 'pro', planId: plan.id, amount: plan.price };
+  }
+  // Незавершённый платёж за то же самое не плодим
+  let p = db.payments.find((x) => x.userId === req.user.id && x.status === 'awaiting' && x.kind === fields.kind && x.planId === fields.planId && x.requestId === fields.requestId && x.amount === fields.amount && x.days === fields.days);
+  if (!p) {
+    p = { id: id(), ref: 'SM' + crypto.randomInt(10000, 100000), userId: req.user.id, ...fields, provider: 'mbank', status: 'awaiting', createdAt: now() };
+    db.payments.push(p); save();
+  }
   res.json({ paymentId: p.id });
 });
 app.get('/api/payments/:id', requireAuth, (req, res) => {
@@ -937,10 +970,47 @@ app.get('/api/payments/:id', requireAuth, (req, res) => {
   if (!p) return res.status(404).json({ error: 'Платёж не найден' });
   res.json(paymentView(p));
 });
+// Ссылка на страницу оплаты Finik (выбор банка или QR)
+app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
+  if (!p) return res.status(404).json({ error: 'Платёж не найден' });
+  if (p.status === 'paid') return res.status(400).json({ error: 'Уже оплачено' });
+  if (!finik.ready()) return res.status(400).json({ error: 'Оплата через банк пока не подключена' });
+  if (p.finikUrl && now() - p.finikAt < 15 * 60e3) return res.json({ url: p.finikUrl });
+  const paymentId = crypto.randomUUID();
+  try {
+    const url = await finik.createPayment({
+      paymentId, amount: p.amount, lang: req.headers['x-lang'], redirectPath: '/paid.html?id=' + p.id,
+      title: p.kind === 'vip' ? 'Spetstehnika.kg VIP' : 'Spetstehnika.kg PRO', description: `${payTitle(p)} (${p.ref})`,
+    });
+    // Прежние номера храним: клиент мог оплатить по старой ссылке
+    Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now() });
+    save();
+    res.json({ url });
+  } catch (e) {
+    console.error('[Finik]', e.message);
+    res.status(502).json({ error: 'Банк временно не отвечает. Попробуйте ещё раз' });
+  }
+});
+// Уведомление от Finik. Верим только запросам с подписью Finik; повторы безопасны
+app.post('/api/finik/webhook', (req, res) => {
+  const w = finik.readWebhook(req);
+  if (!w) return res.status(401).json({ error: 'Неверная подпись' });
+  const p = w.succeeded && db.payments.find((x) => x.finikIds?.includes(w.paymentId));
+  if (!p) { console.error('[Finik] неизвестный платёж', w.paymentId); return res.json({ ok: true }); }
+  if (w.amount < p.amount) { console.error(`[Finik] сумма ${w.amount} меньше ${p.amount}, платёж ${p.ref}`); return res.json({ ok: true }); }
+  if (p.status !== 'paid') {
+    activatePayment(p);
+    Object.assign(p, { status: 'paid', provider: 'finik', code: w.transactionId, paidAt: now(), codeAt: now(), reason: '' });
+    save();
+  } else if (p.code !== w.transactionId) console.error(`[Finik] повторная оплата ${p.ref}, операция ${w.transactionId}: верните деньги клиенту`);
+  res.json({ ok: true });
+});
 app.post('/api/payments/:id/code', requireAuth, (req, res) => {
   const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
   if (!p) return res.status(404).json({ error: 'Платёж не найден' });
   if (!['awaiting', 'rejected'].includes(p.status)) return res.status(400).json({ error: 'Код уже отправлен' });
+  p.provider = 'mbank';
   const code = String(req.body.code || '').trim().replace(/\s+/g, '');
   if (!/^[A-Za-z0-9\-]{4,40}$/.test(code)) return res.status(400).json({ error: 'Введите код оплаты из чека или SMS Mbank (цифры и буквы)' });
   if (db.payments.some((x) => x.id !== p.id && x.code === code && x.status !== 'rejected')) return res.status(400).json({ error: 'Этот код уже использован' });
@@ -988,6 +1058,7 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Spetstehnika.kg запущен: http://localhost:${PORT}`);
+  console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает Mbank QR с проверкой админом (см. README)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });
 

@@ -33,7 +33,7 @@ async function loadMe() {
 }
 function handleErr(e) {
   if (e.needPro && IOS_APP) toast('Достигнут лимит бесплатного тарифа');
-  else if (e.needPro) { if (confirm(e.message + '\n\nПерейти к тарифам PRO?')) location.hash = '#/pro'; }
+  else if (e.needPro) proSheet(e.message);
   else toast(e.message);
 }
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
@@ -58,6 +58,27 @@ function modal(html) {
   box.onclick = (e) => { if (e.target === box) box.remove(); };
   document.body.appendChild(box);
   return box;
+}
+// ---------- Предложения оплаты: VIP для заявки клиента, PRO для владельца техники ----------
+const offerSheet = (title, text, points, price, btn) => modal(`<div class="offer-sheet"><button type="button" class="x" data-x aria-label="Закрыть">✕</button>
+  <h2>${title}</h2>${text ? `<p class="muted">${esc(text)}</p>` : ''}
+  <ul>${points.map((t) => `<li><span class="ck">✓</span><span>${t}</span></li>`).join('')}</ul>
+  <div class="cost">${price}</div><button type="button" class="btn gold" data-go>${btn}</button><button type="button" class="later" data-x>Не сейчас</button></div>`);
+const bindOffer = (m, go) => { m.querySelectorAll('[data-x]').forEach((b) => b.onclick = () => m.remove()); m.querySelector('[data-go]').onclick = go; };
+const startPay = async (body, m) => {
+  try { const r = await api('/api/payments/create', { method: 'POST', body }); m?.remove(); location.hash = '#/pay/' + r.paymentId; } catch (e) { toast(e.message); }
+};
+function vipSheet(requestId) {
+  if (IOS_APP) return;
+  const v = META.vip;
+  const m = offerSheet('Хотите быстрее? Оформите <span class="vip">👑 VIP</span>', '', ['Заявка — в самом верху списка', 'Золотая рамка и значок VIP', `Действует дней: ${v.days}`, 'Для срочных работ'], money(v.price), `Поднять в топ — ${money(v.price)}`);
+  bindOffer(m, () => startPay({ requestId }, m));
+}
+function proSheet(text) {
+  if (IOS_APP) return;
+  const p = META.plans[0];
+  const m = offerSheet('Больше клиентов с <span class="vip">⭐ PRO</span>', text, ['Ваши объявления выше остальных', `Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'], `${money(p.price)} <small>в месяц</small>`, 'Подключить PRO');
+  bindOffer(m, () => { m.remove(); location.hash = '#/pro'; });
 }
 const REPORT_REASONS = ['Мошенничество или обман', 'Оскорбления или неприемлемый контент', 'Спам или реклама', 'Неверная информация', 'Другое'];
 const reportBtn = (type, rid, label = 'Пожаловаться') => `<button type="button" class="linkbtn" data-report="${type}" data-rid="${rid}">⚠️ ${label}</button>`;
@@ -242,7 +263,7 @@ function reqHtml(r) {
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
   else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
   else action = `<form class="offer-f row" data-id="${r.id}" style="margin-top:10px"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></form>`;
-  return `<div class="req"><div class="hd"><b>${c.icon} ${esc(c.name)}</b><span class="muted">${ago(r.createdAt)}</span></div>
+  return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b>${c.icon} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
     <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
@@ -308,6 +329,7 @@ async function pageNew(params) {
       try {
         const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
         toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
+        if (!ME.user.pro) setTimeout(() => proSheet('Объявление уже видно клиентам. С PRO его увидят первым.'), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
     };
   } else {
@@ -315,7 +337,7 @@ async function pageNew(params) {
     bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
     document.getElementById('rf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Отправляем…';
-      try { await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; }
+      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
@@ -577,16 +599,19 @@ async function pagePay(id) {
   if (!ME) return needLogin('#/pay/' + id);
   const p = await api('/api/payments/' + id);
   const m = p.mbank;
+  const vip = p.kind === 'vip';
+  const until = vip ? p.until : ME.user.proUntil;
   let body;
-  if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>PRO активен до <b>${date(ME.user.proUntil)}</b></p><a class="btn" href="#/profile">В профиль</a></div>`;
+  if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>${vip ? 'Заявка поднята в топ до' : 'PRO активен до'} <b>${until ? date(until) : ''}</b></p><a class="btn" href="${vip ? '#/requests' : '#/profile'}">${vip ? 'Посмотреть заявку' : 'В профиль'}</a></div>`;
   else if (p.status === 'review') body = `<div class="box center"><div style="font-size:56px">⏳</div><h1>Проверяем оплату</h1>
-      <p>Код <b>${esc(p.code)}</b> получен. Сверяем с поступлением в Mbank — обычно до 30 минут. Страница обновится сама.</p>
-      ${ME.user.pro ? `<p class="muted">PRO уже включён до ${date(ME.user.proUntil)}</p>` : ''}<a class="btn ghost" href="#/profile">В профиль</a></div>`;
+      <p>Код <b class="notr">${esc(p.code)}</b></p><p>Сверяем с поступлением в Mbank — обычно до 30 минут. Страница обновится сама.</p><a class="btn ghost" href="#/profile">В профиль</a></div>`;
   else body = `
     ${p.status === 'rejected' ? `<div class="probar" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(p.reason)}. Проверьте код и отправьте снова.</div>` : ''}
+    <div class="box"><div style="font-size:18px">${esc(p.planName)}</div><div class="sum-big" style="text-align:left">${money(p.amount)}</div>${p.about ? `<div class="desc muted">${esc(p.about)}</div>` : ''}</div>
+    ${p.finik ? `<div class="box center"><button type="button" class="btn gold" id="finikGo">Оплатить ${money(p.amount)}</button>
+      <p class="muted">Откроется защищённая страница Finik: выберите приложение своего банка или отсканируйте QR. Оплата включится сама.</p></div>
+      <details class="box"><summary>Другой способ: перевод на Mbank с кодом</summary>` : ''}
     <div class="box center">
-      <div class="muted">${esc(p.planName)}</div>
-      <div class="sum-big">${money(p.amount)}</div>
       ${m.qr ? `<img class="qr" src="${m.qr}" alt="QR Mbank"><button type="button" class="btn ghost sm" id="saveQr" style="margin-top:8px">⬇ Сохранить / отправить в Mbank</button>`
         : `<div class="qr noqr">QR Mbank<br><small>Перевод по номеру</small></div>`}
       <p style="margin:12px 0 0">Получатель: <b>${esc(m.name)}</b><br>Номер Mbank: <b>${esc(m.phone)}</b></p>
@@ -598,8 +623,10 @@ async function pagePay(id) {
       <li>После оплаты Mbank покажет чек и пришлёт SMS с <b>кодом (номером) операции</b>. Введите его ниже.</li></ol></div>
     <form class="box" id="cf"><label style="margin-top:0">Код (номер) операции из чека или SMS банка</label>
       <input name="code" inputmode="text" autocomplete="one-time-code" placeholder="Например: 123456789" required>
-      <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>`;
-  $app.innerHTML = `<h1>Оплата PRO</h1>${body}`;
+      <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>${p.finik ? '</details>' : ''}`;
+  $app.innerHTML = `<h1>Оплата</h1>${body}`;
+  const fg = document.getElementById('finikGo');
+  if (fg) fg.onclick = async () => { fg.disabled = true; try { location.href = (await api(`/api/payments/${id}/finik`, { method: 'POST' })).url; } catch (err) { toast(err.message); fg.disabled = false; } };
   const sq = document.getElementById('saveQr');
   if (sq) sq.onclick = () => saveQr(m.qr);
   const f = document.getElementById('cf');
@@ -607,7 +634,17 @@ async function pagePay(id) {
     e.preventDefault();
     try { await api(`/api/payments/${id}/code`, { method: 'POST', body: { code: f.code.value } }); await loadMe(); toast('Код отправлен на проверку'); pagePay(id); } catch (err) { toast(err.message); }
   };
-  if (p.status === 'review') setTimeout(async () => { if (location.hash === '#/pay/' + id) { await loadMe(); pagePay(id); } }, 15000);
+  // Ждём подтверждения: перерисовываем, только когда статус изменился, чтобы не сбить ввод кода
+  if (p.status !== 'paid') {
+    const wait = async () => {
+      if (location.hash !== '#/pay/' + id || !$app.contains(mark)) return;
+      const st = await api('/api/payments/' + id).then((x) => x.status, () => p.status);
+      if (location.hash !== '#/pay/' + id || !$app.contains(mark)) return;
+      if (st !== p.status) { await loadMe(); pagePay(id); } else setTimeout(wait, 5000);
+    };
+    const mark = $app.firstElementChild;
+    setTimeout(wait, 5000);
+  }
 }
 
 async function pageProfile() {
@@ -644,11 +681,13 @@ async function pageProfile() {
       <button class="btn sm danger" id="drvDel">✕</button></div>`
       : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
-    ${reqs.length ? reqs.map((r) => `<div class="req"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
+    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
       <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
+      ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${new Date(r.vipUntil).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b></p>` : ''}
+      ${r.status === 'open' && !IOS_APP ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
       ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
     <form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
@@ -673,6 +712,7 @@ async function pageProfile() {
   const act = (sel, fn) => document.querySelectorAll(sel).forEach((b) => b.onclick = async () => { try { await fn(b); await loadMe(); pageProfile(); } catch (e) { handleErr(e); } });
   act('[data-toggle]', (b) => api(`/api/listings/${b.dataset.toggle}/toggle`, { method: 'POST' }));
   act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
+  document.querySelectorAll('[data-vip]').forEach((b) => b.onclick = () => vipSheet(b.dataset.vip));
   act('[data-close]', (b) => api(`/api/requests/${b.dataset.close}/close`, { method: 'POST' }));
   act('#drvToggle', () => api('/api/my/driver/toggle', { method: 'POST' }));
   act('#drvDel', () => confirm('Удалить анкету водителя?') ? api('/api/my/driver', { method: 'DELETE' }) : Promise.resolve());
@@ -778,7 +818,7 @@ async function pageAdmin() {
     ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><b>${money(p.amount)}</b><span>${st[p.status] || p.status}</span></div>
       <div>${esc(p.userName)} · <a href="tel:${esc(p.userPhone)}">${fmtPhone(p.userPhone)}</a></div>
       <div class="muted">${esc(p.planName)} · комментарий <b>${esc(p.ref)}</b> · ${p.codeAt ? new Date(p.codeAt).toLocaleString('ru-RU') : ''}</div>
-      <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">PRO уже включён (авто)</span>' : ''}</div>
+      <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">Уже включено (авто)</span>' : ''}</div>
       ${p.reason ? `<div class="muted">Причина: ${esc(p.reason)}</div>` : ''}
       ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
   document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = async () => {
@@ -787,7 +827,7 @@ async function pageAdmin() {
   });
   document.querySelectorAll('[data-dok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/drivers/${b.dataset.dok}/verify`, { method: 'POST' }); toast('Отметка «Документы проверены» поставлена'); pageAdmin(); });
   document.querySelectorAll('[data-dno]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина (увидит водитель):', 'Документ не читается, загрузите чёткое фото'); if (reason === null) return; await api(`/api/admin/drivers/${b.dataset.dno}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
-  document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Подтверждено, PRO включён'); pageAdmin(); });
+  document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Оплата подтверждена'); pageAdmin(); });
   document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина отказа (увидит клиент):', 'Оплата с таким кодом не найдена'); if (reason === null) return; await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
 }
 

@@ -152,3 +152,15 @@ h3{font-size:15px;margin:14px 0 6px}
 .langbtn{margin-left:auto;margin-right:12px;background:#f3f4f6;border:1px solid var(--ln);border-radius:20px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
 @media(min-width:768px){.langbtn{order:2;margin:0 0 0 16px}}
 .mylist{flex-wrap:wrap}.mylist .in{flex:1 1 150px}.mylist .acts{display:flex;gap:6px;margin-left:auto}
+
+/* VIP и предложения оплаты */
+.vip{display:inline-block;background:#111827;color:#fbbf24;font-size:12px;font-weight:700;border-radius:6px;padding:3px 8px;white-space:nowrap}
+.req.is-vip{outline:2px solid var(--acc);background:linear-gradient(#fffbeb,#fff 90px)}
+.btn.gold{background:linear-gradient(90deg,#fcd34d,#f59e0b);color:#111}
+.offer-sheet{position:relative;text-align:center}.offer-sheet h2{font-size:20px;margin:4px 32px 12px;line-height:1.5}.offer-sheet .vip{font-size:15px}
+.offer-sheet .x{position:absolute;right:-4px;top:-6px;background:none;border:0;font-size:20px;color:var(--mut);padding:8px;cursor:pointer}
+.offer-sheet ul{list-style:none;padding:0;margin:16px 0;text-align:left}.offer-sheet li{display:flex;gap:12px;align-items:center;padding:8px 0;font-size:16px}
+.offer-sheet .ck{flex:0 0 auto;width:26px;height:26px;border-radius:50%;background:#fcd34d;display:flex;align-items:center;justify-content:center;font-weight:700}
+.offer-sheet .cost{font-size:26px;font-weight:700;margin-bottom:12px}.offer-sheet .cost small{font-size:14px;font-weight:400;color:var(--mut)}
+.offer-sheet .later{background:none;border:0;font:inherit;color:var(--mut);padding:14px;cursor:pointer}
+details.box summary{cursor:pointer;font-weight:500}details.box .box{box-shadow:none;padding:12px 0;margin:0}
