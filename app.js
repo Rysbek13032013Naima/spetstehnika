@@ -158,7 +158,7 @@ function cardHtml(l) {
   const c = cat(l.category);
   const ph = l.photos?.[0] ? `style="background-image:url('${esc(l.photos[0])}')"` : '';
   return `<a class="card ${l.ownerPro ? 'pro' : ''} ${l.top ? 'is-top' : ''}" href="#/listing/${l.id}">
-    <div class="ph" ${ph}>${l.photos?.[0] ? '' : c.icon}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}</div>
+    <div class="ph" ${ph}>${l.photos?.[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
     <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
@@ -166,12 +166,12 @@ function cardHtml(l) {
 }
 
 // ---------- Страницы ----------
-// Категорий много: делим их на ряды, чтобы меньше листать вбок
-const inRows = (list, n) => { const size = Math.ceil(list.length / n); return Array.from({ length: n }, (_, i) => list.slice(i * size, (i + 1) * size)); };
+// Картинка категории (рисуются в tools/draw-tech.js)
+const catImg = (id) => `cat/${id || 'all'}.svg`;
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
     <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button></form>
-    <div class="cats">${inRows([{ id: '', name: 'Все', icon: '' }, ...META.categories], 3).map((row) => `<div>${row.map((c) => `<span class="chip ${state.category === c.id ? 'on' : ''}" data-c="${c.id}">${c.icon} ${c.name}</span>`).join('')}</div>`).join('')}</div>
+    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${c.name.split(" (")[0]}</span></button>`).join('')}</div>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
       <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
@@ -185,7 +185,7 @@ async function pageHome() {
       : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
   };
   document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = document.getElementById('q').value; reload(); };
-  document.querySelectorAll('.chip').forEach((ch) => ch.onclick = () => { state.category = ch.dataset.c; document.querySelectorAll('.chip').forEach((x) => x.classList.toggle('on', x === ch)); reload(); });
+  document.querySelectorAll('.cat').forEach((ch) => ch.onclick = () => { state.category = ch.dataset.c; document.querySelectorAll('.cat').forEach((x) => x.classList.toggle('on', x === ch)); reload(); });
   ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
   renderInstall();
   reload();
@@ -194,7 +194,7 @@ async function pageHome() {
 async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
-  const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg">${c.icon}</div>`;
+  const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt=""></div>`;
   const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
   $app.innerHTML = `
     <div class="box">
@@ -687,7 +687,7 @@ async function pageProfile() {
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <h2>Мои объявления</h2>
     <div class="box">${listings.length ? listings.map((l) => `<div class="mylist">
-      <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : cat(l.category).icon}</a>
+      <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}</a>
       <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
       ${l.active && !IOS_APP ? `<div style="flex:1 0 100%">${topInfo(l)}<button type="button" class="btn gold sm" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
