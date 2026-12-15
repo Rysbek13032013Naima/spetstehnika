@@ -200,7 +200,7 @@ const PLANS = [
 ];
 // VIP: заявка клиента поднимается в самый верх списка на несколько дней
 // ТОП: объявление поднимается в самый верх каталога, оплата за каждый день
-const TOP = { price: Number(process.env.TOP_PRICE) || 50, options: [1, 3, 7, 30] };
+const TOP = { price: Number(process.env.TOP_PRICE) || 100, options: [1, 3, 7, 30] };
 const VIP = { price: Number(process.env.VIP_PRICE) || 149, days: Number(process.env.VIP_DAYS) || 3 };
 const FREE_LIMITS = { listings: 1, offersPerDay: 3, photos: 3 };
 const PRO_LIMITS = { listings: 50, offersPerDay: 1000, photos: 10 };
