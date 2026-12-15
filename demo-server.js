@@ -199,6 +199,8 @@ const PLANS = [
   { id: 'pro12', name: 'PRO на 12 месяцев', months: 12, price: 7990, badge: '-33%' },
 ];
 // VIP: заявка клиента поднимается в самый верх списка на несколько дней
+// ТОП: объявление поднимается в самый верх каталога, оплата за каждый день
+const TOP = { price: Number(process.env.TOP_PRICE) || 50, options: [1, 3, 7, 30] };
 const VIP = { price: Number(process.env.VIP_PRICE) || 149, days: Number(process.env.VIP_DAYS) || 3 };
 const FREE_LIMITS = { listings: 1, offersPerDay: 3, photos: 3 };
 const PRO_LIMITS = { listings: 50, offersPerDay: 1000, photos: 10 };
@@ -385,7 +387,7 @@ function track(l, type, req) {
 function listingView(l, withStats) {
   const owner = db.users.find((u) => u.id === l.ownerId);
   const { stats, phone, ...rest } = l;
-  return { ...rest, views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
+  return { ...rest, top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
 }
 
 // Контент виден, если автор не забанен и зритель его не заблокировал
@@ -397,7 +399,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, finik: finik.ready() }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready() }));
 
 // --- Авторизация
 function newSession(u) {
@@ -543,7 +545,7 @@ app.get('/api/listings', (req, res) => {
   let list = db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
     (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal) &&
     (!qq || (l.title + ' ' + l.description).toLowerCase().includes(qq))).map((l) => listingView(l));
-  list.sort((a, b) => (b.ownerPro - a.ownerPro) || // PRO всегда выше
+  list.sort((a, b) => (b.top - a.top) || (b.ownerPro - a.ownerPro) || // сначала ТОП, затем PRO
     (sort === 'cheap' ? a.price - b.price : sort === 'expensive' ? b.price - a.price : sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt));
   res.json(list.slice(0, 200));
 });
@@ -910,13 +912,16 @@ app.post('/api/admin/reports/:id', requireAdmin, (req, res) => {
 // Mbank QR (запасной способ): клиент вводит код из чека → админ сверяет с поступлением и подтверждает.
 function addMonths(ts, m) { const d = new Date(ts); d.setMonth(d.getMonth() + m); return d.getTime(); }
 const payPlan = (p) => PLANS.find((x) => x.id === p.planId);
-const payTitle = (p) => (p.kind === 'vip' ? 'VIP-продвижение заявки' : payPlan(p)?.name || 'PRO');
+const payTitle = (p) => (p.kind === 'vip' ? 'VIP-продвижение заявки' : p.kind === 'top' ? 'Объявление в ТОП' : payPlan(p)?.name || 'PRO');
+// Что продвигаем по дням: заявка (VIP) или объявление (ТОП)
+const boostOf = (p) => p.kind === 'vip' ? { item: db.requests.find((x) => x.id === p.requestId), key: 'vipUntil' }
+  : p.kind === 'top' ? { item: db.listings.find((x) => x.id === p.listingId), key: 'topUntil' } : null;
 function activatePayment(p) {
   if (p.activated) return;
-  if (p.kind === 'vip') {
-    const r = db.requests.find((x) => x.id === p.requestId);
-    if (!r) return;
-    r.vipUntil = Math.max(now(), r.vipUntil || 0) + p.days * 864e5;
+  const boost = boostOf(p);
+  if (boost) {
+    if (!boost.item) return;
+    boost.item[boost.key] = Math.max(now(), boost.item[boost.key] || 0) + p.days * 864e5;
   } else {
     const u = db.users.find((x) => x.id === p.userId), plan = payPlan(p);
     if (!u || !plan) return;
@@ -927,9 +932,9 @@ function activatePayment(p) {
 }
 function revokePayment(p) {
   if (!p.activated) return;
-  if (p.kind === 'vip') {
-    const r = db.requests.find((x) => x.id === p.requestId);
-    if (r) r.vipUntil -= p.days * 864e5;
+  const boost = boostOf(p);
+  if (boost) {
+    if (boost.item) boost.item[boost.key] -= p.days * 864e5;
   } else {
     const u = db.users.find((x) => x.id === p.userId), plan = payPlan(p);
     if (u && plan) u.proUntil = addMonths(u.proUntil, -plan.months);
@@ -937,17 +942,24 @@ function revokePayment(p) {
   p.activated = false;
 }
 const mbankInfo = () => ({ ...MBANK, qr: fs.existsSync(path.join(PUBLIC, 'mbank-qr.png')) ? '/mbank-qr.png' : null, autoApprove: undefined });
-const paymentView = (p) => ({
+const paymentView = (p, boost = boostOf(p)) => ({
   id: p.id, ref: p.ref, kind: p.kind || 'pro', amount: p.amount, planName: payTitle(p), status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt,
-  days: p.days, until: p.kind === 'vip' ? db.requests.find((x) => x.id === p.requestId)?.vipUntil : undefined,
-  about: p.kind === 'vip' ? String(db.requests.find((x) => x.id === p.requestId)?.description || '').slice(0, 120) : '',
+  days: p.days, listingId: p.listingId, until: boost?.item?.[boost.key],
+  about: String(boost?.item?.title || boost?.item?.description || '').slice(0, 120),
   provider: p.provider, finik: finik.ready(), mbank: mbankInfo(),
 });
 
 app.post('/api/payments/create', requireAuth, (req, res) => {
-  const { planId, requestId } = req.body;
+  const { planId, requestId, listingId } = req.body;
   let fields;
-  if (requestId) {
+  if (listingId) {
+    const l = db.listings.find((x) => x.id === listingId && x.ownerId === req.user.id);
+    if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
+    if (!l.active) return res.status(400).json({ error: 'Сначала верните объявление в каталог' });
+    const days = Number(req.body.days);
+    if (!TOP.options.includes(days)) return res.status(400).json({ error: 'Выберите количество дней' });
+    fields = { kind: 'top', listingId: l.id, amount: TOP.price * days, days };
+  } else if (requestId) {
     const r = db.requests.find((x) => x.id === requestId && x.ownerId === req.user.id);
     if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
     if (r.status !== 'open') return res.status(400).json({ error: 'Продвигать можно только открытую заявку' });
@@ -958,7 +970,7 @@ app.post('/api/payments/create', requireAuth, (req, res) => {
     fields = { kind: 'pro', planId: plan.id, amount: plan.price };
   }
   // Незавершённый платёж за то же самое не плодим
-  let p = db.payments.find((x) => x.userId === req.user.id && x.status === 'awaiting' && x.kind === fields.kind && x.planId === fields.planId && x.requestId === fields.requestId && x.amount === fields.amount && x.days === fields.days);
+  let p = db.payments.find((x) => x.userId === req.user.id && x.status === 'awaiting' && x.kind === fields.kind && x.planId === fields.planId && x.requestId === fields.requestId && x.listingId === fields.listingId && x.amount === fields.amount && x.days === fields.days);
   if (!p) {
     p = { id: id(), ref: 'SM' + crypto.randomInt(10000, 100000), userId: req.user.id, ...fields, provider: 'mbank', status: 'awaiting', createdAt: now() };
     db.payments.push(p); save();
@@ -981,7 +993,7 @@ app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
   try {
     const url = await finik.createPayment({
       paymentId, amount: p.amount, lang: req.headers['x-lang'], redirectPath: '/paid.html?id=' + p.id,
-      title: p.kind === 'vip' ? 'Spetstehnika.kg VIP' : 'Spetstehnika.kg PRO', description: `${payTitle(p)} (${p.ref})`,
+      title: 'Spetstehnika.kg ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
     });
     // Прежние номера храним: клиент мог оплатить по старой ссылке
     Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now() });

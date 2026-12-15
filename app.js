@@ -74,6 +74,23 @@ function vipSheet(requestId) {
   const m = offerSheet('Хотите быстрее? Оформите <span class="vip">👑 VIP</span>', '', ['Заявка — в самом верху списка', 'Золотая рамка и значок VIP', `Действует дней: ${v.days}`, 'Для срочных работ'], money(v.price), `Поднять в топ — ${money(v.price)}`);
   bindOffer(m, () => startPay({ requestId }, m));
 }
+// ТОП для объявления: владелец сам выбирает, на сколько дней
+const daysText = (n) => `${n} ${n === 1 ? 'день' : n === 3 ? 'дня' : 'дней'}`;
+function topSheet(listingId) {
+  if (IOS_APP) return;
+  const { price, options } = META.top;
+  let days = options[0];
+  const m = offerSheet('Поднимите объявление в <span class="vip">🔥 ТОП</span>', '', ['Объявление — в самом верху каталога', 'Значок ТОП и яркая рамка', 'Платите только за выбранные дни'], `${money(price)} <small>в день</small>`, '');
+  const go = m.querySelector('[data-go]'), box = document.createElement('div');
+  box.className = 'day-pick'; m.querySelector('.cost').before(box);
+  const draw = () => {
+    box.innerHTML = options.map((n) => `<button type="button" data-days="${n}" class="${n === days ? 'on' : ''}"><b>${daysText(n)}</b><span>${money(n * price)}</span></button>`).join('');
+    go.textContent = `Поднять в топ — ${money(days * price)}`;
+    box.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { days = +b.dataset.days; draw(); });
+  };
+  draw();
+  bindOffer(m, () => startPay({ listingId, days }, m));
+}
 function proSheet(text) {
   if (IOS_APP) return;
   const p = META.plans[0];
@@ -134,11 +151,14 @@ function bindPwHints(f) {
 const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
 
 // ---------- Карточка объявления ----------
+const shortTime = (t) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+const topInfo = (l) => l.top ? `<p style="margin:0 0 8px"><span class="vip">🔥 ТОП</span> <span class="muted">Действует до</span> <b>${shortTime(l.topUntil)}</b></p>` : '';
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-top]'); if (b) topSheet(b.dataset.top); });
 function cardHtml(l) {
   const c = cat(l.category);
   const ph = l.photos?.[0] ? `style="background-image:url('${esc(l.photos[0])}')"` : '';
-  return `<a class="card ${l.ownerPro ? 'pro' : ''}" href="#/listing/${l.id}">
-    <div class="ph" ${ph}>${l.photos?.[0] ? '' : c.icon}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}</div>
+  return `<a class="card ${l.ownerPro ? 'pro' : ''} ${l.top ? 'is-top' : ''}" href="#/listing/${l.id}">
+    <div class="ph" ${ph}>${l.photos?.[0] ? '' : c.icon}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
     <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
@@ -187,6 +207,7 @@ async function pageListing(id) {
       <div class="ava">👤</div>
       <div style="flex:1"><b>${esc(l.ownerName)}</b> ${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}<div>${ratingHtml(l.ownerRating)}</div></div>
       <span class="muted">Отзывы ›</span></a>
+    ${l.stats && l.active && !IOS_APP ? `<div class="box">${topInfo(l)}<button type="button" class="btn gold" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
     ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}<a class="btn ghost" href="#/edit-listing/${l.id}" style="margin-top:10px">✏️ Изменить объявление</a></div>` : ''}
     <div class="sticky-call" id="call"><button class="btn green" id="show">📞 Показать номер</button></div>`;
   document.getElementById('show').onclick = async () => {
@@ -329,7 +350,7 @@ async function pageNew(params) {
       try {
         const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
         toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
-        if (!ME.user.pro) setTimeout(() => proSheet('Объявление уже видно клиентам. С PRO его увидят первым.'), 900);
+        setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
     };
   } else {
@@ -600,17 +621,16 @@ async function pagePay(id) {
   const p = await api('/api/payments/' + id);
   const m = p.mbank;
   const vip = p.kind === 'vip';
-  const until = vip ? p.until : ME.user.proUntil;
+  const top = p.kind === 'top', until = vip || top ? p.until : ME.user.proUntil;
   let body;
-  if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>${vip ? 'Заявка поднята в топ до' : 'PRO активен до'} <b>${until ? date(until) : ''}</b></p><a class="btn" href="${vip ? '#/requests' : '#/profile'}">${vip ? 'Посмотреть заявку' : 'В профиль'}</a></div>`;
+  if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>${vip ? 'Заявка поднята в топ до' : top ? 'Объявление поднято в топ до' : 'PRO активен до'} <b>${until ? shortTime(until) : ''}</b></p><a class="btn" href="${vip ? '#/requests' : top ? '#/listing/' + p.listingId : '#/profile'}">${vip ? 'Посмотреть заявку' : top ? 'Посмотреть объявление' : 'В профиль'}</a></div>`;
   else if (p.status === 'review') body = `<div class="box center"><div style="font-size:56px">⏳</div><h1>Проверяем оплату</h1>
       <p>Код <b class="notr">${esc(p.code)}</b></p><p>Сверяем с поступлением в Mbank — обычно до 30 минут. Страница обновится сама.</p><a class="btn ghost" href="#/profile">В профиль</a></div>`;
   else body = `
     ${p.status === 'rejected' ? `<div class="probar" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(p.reason)}. Проверьте код и отправьте снова.</div>` : ''}
-    <div class="box"><div style="font-size:18px">${esc(p.planName)}</div><div class="sum-big" style="text-align:left">${money(p.amount)}</div>${p.about ? `<div class="desc muted">${esc(p.about)}</div>` : ''}</div>
+    <div class="box"><div style="font-size:18px">${esc(p.planName)}</div>${p.days ? `<div class="muted">${daysText(p.days)}</div>` : ''}<div class="sum-big" style="text-align:left">${money(p.amount)}</div>${p.about ? `<div class="desc muted">${esc(p.about)}</div>` : ''}</div>
     ${p.finik ? `<div class="box center"><button type="button" class="btn gold" id="finikGo">Оплатить ${money(p.amount)}</button>
-      <p class="muted">Откроется защищённая страница Finik: выберите приложение своего банка или отсканируйте QR. Оплата включится сама.</p></div>
-      <details class="box"><summary>Другой способ: перевод на Mbank с кодом</summary>` : ''}
+      <p class="muted">Откроется защищённая страница Finik: выберите приложение своего банка или отсканируйте QR. Всё включится сразу после оплаты, код вводить не нужно.</p></div>` : `
     <div class="box center">
       ${m.qr ? `<img class="qr" src="${m.qr}" alt="QR Mbank"><button type="button" class="btn ghost sm" id="saveQr" style="margin-top:8px">⬇ Сохранить / отправить в Mbank</button>`
         : `<div class="qr noqr">QR Mbank<br><small>Перевод по номеру</small></div>`}
@@ -623,7 +643,7 @@ async function pagePay(id) {
       <li>После оплаты Mbank покажет чек и пришлёт SMS с <b>кодом (номером) операции</b>. Введите его ниже.</li></ol></div>
     <form class="box" id="cf"><label style="margin-top:0">Код (номер) операции из чека или SMS банка</label>
       <input name="code" inputmode="text" autocomplete="one-time-code" placeholder="Например: 123456789" required>
-      <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>${p.finik ? '</details>' : ''}`;
+      <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>`}`;
   $app.innerHTML = `<h1>Оплата</h1>${body}`;
   const fg = document.getElementById('finikGo');
   if (fg) fg.onclick = async () => { fg.disabled = true; try { location.href = (await api(`/api/payments/${id}/finik`, { method: 'POST' })).url; } catch (err) { toast(err.message); fg.disabled = false; } };
@@ -668,6 +688,7 @@ async function pageProfile() {
       <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : cat(l.category).icon}</a>
       <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
+      ${l.active && !IOS_APP ? `<div style="flex:1 0 100%">${topInfo(l)}<button type="button" class="btn gold sm" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
       <div class="acts"><a class="btn sm ghost" href="#/edit-listing/${l.id}" aria-label="Изменить">✏️</a>
       <button class="btn sm ghost" data-toggle="${l.id}">${l.active ? 'Снять' : 'Вернуть'}</button>
       <button class="btn sm danger" data-del="${l.id}">✕</button></div></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
@@ -686,7 +707,7 @@ async function pageProfile() {
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
-      ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${new Date(r.vipUntil).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b></p>` : ''}
+      ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${shortTime(r.vipUntil)}</b></p>` : ''}
       ${r.status === 'open' && !IOS_APP ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
       ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
