@@ -61,7 +61,7 @@ window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",
     },
     renameSync: (a, b) => { LS.setItem(KEY + b, LS.getItem(KEY + a)); LS.removeItem(KEY + a); },
   };
-  const notify = { sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false };
+  const notify = { sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false, sendSms: async () => ({ ok: false, error: 'demo' }), smsReady: () => false };
 
   // --- Мини-Express
   function match(pattern, p) {
@@ -288,6 +288,7 @@ function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
   return salt + ':' + crypto.scryptSync(pw, salt, 64).toString('hex');
 }
 function checkPassword(pw, stored) {
+  if (!stored) return false; // аккаунт создан по SMS, пароля нет
   const [salt, h] = stored.split(':');
   return crypto.timingSafeEqual(crypto.scryptSync(pw, salt, 64), Buffer.from(h, 'hex'));
 }
@@ -299,7 +300,7 @@ const isPro = (u) => !!u && u.proUntil > now();
 // На рабочем сайте одного номера мало: телефон при регистрации не проверяется. Отметку admin ставит только сервер (ADMIN_PASSWORD, см. ниже)
 const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone) && (!PROD || u.admin === true);
 const limits = (u) => (isPro(u) ? PRO_LIMITS : FREE_LIMITS);
-const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isAdmin(u) });
+const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isAdmin(u), hasPassword: !!u.password });
 
 function ratingOf(userId) {
   const rs = db.reviews.filter((r) => r.targetId === userId);
@@ -413,7 +414,7 @@ function setupAdmins() {
     if (!u) db.users.push((u = { id: id(), name: 'Администратор', phone, email: '', createdAt: now(), proUntil: 0, blocked: [], agreedAt: now() }));
     if (!u.admin || !u.adminSeed || !checkPassword(pw, u.adminSeed)) {
       u.password = u.adminSeed = hashPassword(pw);
-      u.admin = true; u.banned = false;
+      u.admin = true; u.banned = false; u.phoneVerified = true;
       delete db.resets[u.id];
       for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
       // Чужой email на занятом номере дал бы восстановить пароль админа, поэтому берём только ADMIN_EMAIL
@@ -583,7 +584,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -613,10 +614,10 @@ async function addressOf(lat, lng, lang) {
   geoCache.set(key, text);
   return text;
 }
-app.get('/api/geo', requireAuth, async (req, res) => {
+app.get('/api/geo', async (req, res) => {
   const lat = Number(req.query.lat), lng = Number(req.query.lng);
   if (!req.query.lat || !req.query.lng || !inKg(lat, lng)) return res.status(400).json({ error: 'Место за пределами Кыргызстана. Напишите адрес' });
-  const key = 'geo:' + req.user.id;
+  const key = 'geo:' + (req.user?.id || req.ip); // заявку заполняют и до входа
   let address = '';
   if (!waitMs(key, 60)) { hit(key, 60 * 60e3); try { address = await addressOf(lat, lng, req.headers['x-lang'] === 'ky' ? 'ky' : 'ru'); } catch (e) { console.error('[АДРЕС]', e.message); } }
   res.json({ address, city: nearestCity(lat, lng) });
@@ -629,7 +630,54 @@ function newSession(u) {
   save();
   return token;
 }
+// Вход по SMS: номер → код → готово. Аккаунт создаётся сам, отдельной регистрации нет
+const codes = new Map(); // телефон → { code, exp, tries, sentAt }; живут 10 минут, поэтому только в памяти
+const SMS_DAY_LIMIT = Number(process.env.SMS_DAY_LIMIT) || 500; // каждая SMS платная: предел на весь сайт за сутки
+app.post('/api/auth/code', async (req, res) => {
+  const phone = normPhone(req.body.phone);
+  if (!notify.smsReady() && PROD) return res.status(400).json({ error: 'Вход по SMS пока не подключён. Войдите по паролю' });
+  if (!/^\+996[2-9]\d{8}$/.test(phone)) return res.status(400).json({ error: 'Укажите номер Кыргызстана: 9 цифр после +996' });
+  const u = db.users.find((x) => x.phone === phone);
+  // Деньги и документы: для админа одной SMS мало
+  if (PROD && (isAdmin(u) || ADMIN_PHONES.includes(phone))) return res.status(400).json({ error: 'Администратор входит по паролю', password: true });
+  if (u?.banned) return res.status(403).json({ error: 'Аккаунт заблокирован за нарушение правил площадки' });
+  const prev = codes.get(phone);
+  if (prev && now() - prev.sentAt < 60e3) return res.status(429).json({ error: 'Код уже отправлен. Повторить можно через минуту' });
+  const keys = [['sms:' + phone, 5, 60 * 60e3], ['smsd:' + phone, 10, DAY], ['smsip:' + req.ip, 20, 60 * 60e3], ['sms:all', SMS_DAY_LIMIT, DAY]];
+  const wait = Math.max(...keys.map(([k, max]) => waitMs(k, max)));
+  if (wait) return tooMany(res, wait);
+  keys.forEach(([k, , ms]) => hit(k, ms));
+  if (codes.size > 2000) for (const [p, c] of codes) if (c.exp < now()) codes.delete(p);
+  const code = String(crypto.randomInt(1000, 10000));
+  codes.set(phone, { code, exp: now() + 10 * 60e3, tries: 0, sentAt: now() });
+  const r = await notify.sendSms(phone, (req.headers['x-lang'] === 'ky' ? 'Spectehnika.kg тастыктоо коду: ' : 'Код подтверждения Spectehnika.kg: ') + code);
+  if (!r.ok) {
+    console.error(`[SMS не отправлено] ${r.error}`);
+    if (PROD) { codes.delete(phone); return res.status(500).json({ error: 'Не удалось отправить SMS. Попробуйте позже' }); }
+  }
+  res.json({ to: phone, devCode: r.ok ? undefined : code });
+});
+app.post('/api/auth/code-login', (req, res) => {
+  const phone = normPhone(req.body.phone), c = codes.get(phone);
+  if (!c || c.exp < now()) return res.status(400).json({ error: 'Код устарел. Запросите новый' });
+  if (c.tries >= 3) return res.status(400).json({ error: 'Слишком много попыток. Запросите новый код' });
+  if (String(req.body.code || '').trim() !== c.code) { c.tries++; return res.status(400).json({ error: c.tries < 3 ? `Неверный код (осталось попыток: ${3 - c.tries})` : 'Слишком много попыток. Запросите новый код' }); }
+  codes.delete(phone);
+  let u = db.users.find((x) => x.phone === phone);
+  const isNew = !u;
+  if (u?.banned) return res.status(403).json({ error: 'Аккаунт заблокирован за нарушение правил площадки' });
+  if (isNew) db.users.push((u = { id: id(), name: 'Клиент', phone, email: '', password: '', createdAt: now(), proUntil: 0, blocked: [], agreedAt: now() }));
+  // Раньше номер при регистрации не проверяли. Владелец номера подтвердил его впервые — чужие входы, пароль и почту сбрасываем
+  if (!u.phoneVerified && !isNew && !isAdmin(u)) {
+    u.password = ''; u.email = ''; delete db.resets[u.id];
+    for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
+  }
+  u.phoneVerified = true;
+  res.json({ token: newSession(u), user: publicUser(u), isNew });
+});
+// Старая регистрация с паролем и почтой: только пока SMS не подключены
 app.post('/api/auth/register', (req, res) => {
+  if (notify.smsReady()) return res.status(400).json({ error: 'Вход теперь по номеру и коду из SMS' });
   const name = String(req.body.name || '').trim().slice(0, 60);
   const phone = normPhone(req.body.phone);
   const email = normEmail(req.body.email);
@@ -1045,7 +1093,7 @@ function requestView(r, viewer) {
   const mine = viewer && r.ownerId === viewer.id;
   const owner = db.users.find((u) => u.id === r.ownerId);
   return {
-    ...r, visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(),
+    ...r, visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(), phoneOk: !!owner?.phoneVerified && normPhone(r.phone) === owner.phone,
     offersCount: r.offers.length,
     myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
     offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
@@ -1256,7 +1304,8 @@ app.delete('/api/my/driver', requireAuth, (req, res) => {
 // --- Удаление аккаунта (требование App Store и Google Play): удаляем профиль и весь контент
 app.delete('/api/me', requireAuth, (req, res) => {
   const u = req.user;
-  if (!checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный пароль' });
+  // Вошедшие по SMS пароля не имеют: им достаточно подтверждения на экране
+  if (u.password && !checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный пароль' });
   db.listings.filter((l) => l.ownerId === u.id).forEach((l) => dropPhotos(l.photos));
   db.requests.filter((r) => r.ownerId === u.id).forEach((r) => dropPhotos(r.photos));
   db.drivers.filter((d) => d.ownerId === u.id).forEach((d) => { dropPhotos([d.photo]); d.docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true })); });
@@ -1501,6 +1550,7 @@ app.listen(PORT, () => {
   console.log(`Spectehnika.kg запущен: http://localhost:${PORT}`);
   console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
   console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает Mbank QR с проверкой админом (см. README)'}`);
+  console.log(`SMS для входа: ${notify.smsReady() ? 'настроены' : 'НЕ настроены (SMS_LOGIN, SMS_PASSWORD, SMS_SENDER в .env)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });
 
