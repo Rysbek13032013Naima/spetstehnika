@@ -85,6 +85,20 @@ function handleErr(e) {
   else if (e.needPro) proSheet(e.message);
   else toast(e.message);
 }
+// Выбор техники: обычный select (форма и черновик работают с ним), но список открывается свой, с картинками
+const catSelect = (attr, sel, empty) => `<div class="csel"><select ${attr} tabindex="-1">${opts(META.categories.map(({ id, name }) => ({ id, name })), sel, empty)}</select><button type="button" data-csel aria-label="Выберите технику"></button></div>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-csel]');
+  if (!b) return;
+  const sel = b.parentElement.querySelector('select');
+  const m = modal(`<h2 style="margin-top:0">Техника</h2><div class="clist">${[...sel.options].filter((o) => o.value || !sel.required).map((o) => `<button type="button" data-v="${esc(o.value)}" class="${o.value === sel.value ? 'on' : ''}"><img src="${catImg(o.value)}" alt=""><span>${esc(o.text)}</span></button>`).join('')}</div>`);
+  m.querySelector('.clist').onclick = (ev) => {
+    const v = ev.target.closest('[data-v]');
+    if (!v) return;
+    sel.value = v.dataset.v; m.remove();
+    sel.dispatchEvent(new Event('input', { bubbles: true })); sel.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+});
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
@@ -270,7 +284,7 @@ async function pageListing(id) {
       <div class="gallery">${gal}</div>
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
-      <p><span class="tag">${c.icon} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>
+      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
@@ -346,7 +360,7 @@ async function pageRequests() {
   $app.innerHTML = `
     <div class="hero"><h1>Заявки клиентов</h1><p>Клиент пишет, что нужно, и свою цену. Владельцы техники откликаются со своим предложением.</p>
     <a class="btn" href="#/new?t=request">+ Оставить заявку</a></div>
-    <div class="filters"><select id="rc">${opts(META.categories, state.category, 'Вся техника')}</select><select id="rcity">${opts(META.cities, state.city, 'Все города')}</select></div>
+    <div class="filters">${catSelect('id="rc"', state.category, 'Вся техника')}<select id="rcity">${opts(META.cities, state.city, 'Все города')}</select></div>
     <div id="rl"><div class="muted">Загрузка…</div></div>`;
   const reload = async () => {
     const list = await api('/api/requests?' + new URLSearchParams({ category: state.category, city: state.city }));
@@ -363,7 +377,7 @@ function reqHtml(r) {
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
   else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
-  return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b>${c.icon} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
+  return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
     <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
@@ -391,7 +405,7 @@ async function pageNew(params) {
     html += `<form id="lf" class="box">
       <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
-      <div class="row"><div><label>Техника *</label><select name="category" required>${opts(META.categories, '', 'Выберите')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>
@@ -403,7 +417,7 @@ async function pageNew(params) {
   } else {
     html += `<form id="rf" class="box">
       <p class="muted" style="margin-top:0">Опишите задачу и предложите цену — владельцы техники откликнутся, вы выберете лучшее предложение.</p>
-      <div class="row"><div><label>Какая техника *</label><select name="category" required>${opts(META.categories, '', 'Выберите')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <div class="row"><div><label>Какая техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
       <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
       <label>Фото места работ (до ${META.requestPhotos})</label>
@@ -452,7 +466,7 @@ async function pageEditListing(id) {
   $app.innerHTML = `<h1>Изменить объявление</h1><form id="lf" class="box">
     <div class="seg" style="margin:0"><button type="button" data-d="rent" class="${deal === 'rent' ? 'on' : ''}">Сдаю в аренду</button><button type="button" data-d="sale" class="${deal === 'sale' ? 'on' : ''}">Продаю</button></div>
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
-    <div class="row"><div><label>Техника *</label><select name="category">${opts(META.categories, l.category)}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
+    <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
     <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>
@@ -475,7 +489,7 @@ async function pageEditRequest(id) {
   if (r.status !== 'open') return ($app.innerHTML = '<div class="empty"><div>🔒</div>Закрытую заявку изменить нельзя</div>');
   const photos = [...(r.photos || [])];
   $app.innerHTML = `<h1>Изменить заявку</h1><form id="rf" class="box">
-    <div class="row"><div><label>Какая техника *</label><select name="category">${opts(META.categories, r.category)}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
+    <div class="row"><div><label>Какая техника *</label>${catSelect('name="category"', r.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
     <label>Что нужно сделать *</label><textarea name="description" required>${esc(r.description)}</textarea>
     <div class="row"><div><label>Когда</label><input name="date" value="${esc(r.date || '')}" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${r.budget || ''}" placeholder="Необязательно"></div></div>
     <label>Фото места работ (до ${META.requestPhotos})</label>
@@ -495,6 +509,7 @@ async function pageEditRequest(id) {
 // ---------- Водители ----------
 const EXP_OPTS = [{ id: '', name: 'Любой стаж' }, { id: '1', name: 'Стаж от 1 года' }, { id: '3', name: 'от 3 лет' }, { id: '5', name: 'от 5 лет' }, { id: '10', name: 'от 10 лет' }];
 const years = (n) => n === 0 ? 'менее года' : `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет'}`;
+const catIcon = (id) => `<img class="cic" src="${catImg(id)}" alt="">`;
 const avatar = (d, cls = 'dava') => d.photo ? `<div class="${cls}" style="background-image:url('${esc(small(d.photo))}')"></div>` : `<div class="${cls}">👷</div>`;
 const DOC_STATUS = { pending: '⏳ Документы на проверке', verified: '✅ Документы проверены', rejected: '❌ Документы не приняты' };
 const verifiedBadge = (d) => d.docsStatus === 'verified' ? '<span class="vbadge">✅ Документы проверены</span>' : '';
@@ -506,7 +521,7 @@ function driverCard(d) {
     <div class="in"><div class="nm"><b>${esc(d.name)}</b>${d.ownerPro ? ' <span class="badge">⭐ PRO</span>' : ''}</div>
       ${verifiedBadge(d)}
       <div class="exp">Стаж: <b>${years(d.experience)}</b> · 📍 ${esc(d.city)}</div>
-      <div class="muted cats1">${d.categories.map((c) => `<span>${cat(c).icon} ${esc(cat(c).name)}</span>`).join(', ')}</div>
+      <div class="muted cats1">${d.categories.map((c) => `<span>${esc(cat(c).name)}</span>`).join(', ')}</div>
       <div>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</div>
       <div class="price" style="font-size:15px">${salaryText(d)}</div>
       ${d.rating.count ? `<div class="rating sm"><span class="stars">★</span> ${d.rating.avg.toFixed(1)} <span class="muted">(${d.rating.count})</span></div>` : ''}</div></a>`;
@@ -517,7 +532,7 @@ async function pageDrivers() {
   $app.innerHTML = `
     <div class="hero"><h1>👷 Водители и машинисты</h1><p>Ищете водителя самосвала, машиниста экскаватора или крановщика? Смотрите стаж, опыт и отзывы — звоните напрямую.</p>
     <a class="btn" href="#/new?t=driver">+ Я водитель — добавить анкету</a></div>
-    <div class="filters"><select id="dc">${opts(META.categories, state.category, 'Вся техника')}</select><select id="dcity">${opts(META.cities, state.city, 'Все города')}</select><select id="dexp">${opts(EXP_OPTS, state.minExp)}</select></div>
+    <div class="filters">${catSelect('id="dc"', state.category, 'Вся техника')}<select id="dcity">${opts(META.cities, state.city, 'Все города')}</select><select id="dexp">${opts(EXP_OPTS, state.minExp)}</select></div>
     <label class="check"><input type="checkbox" id="dver" ${state.verified ? 'checked' : ''}> ✅ Только с проверенными документами</label>
     <div id="dl"><div class="muted">Загрузка…</div></div>`;
   const reload = async () => {
@@ -546,7 +561,7 @@ async function pageDriver(id) {
         <div><span>Оплата</span><b>${salaryText(d)}</b></div>
       </div>
       <h3>Права и удостоверения</h3><p>${d.licenses.map((l) => `<span class="tag">${esc(l)}</span>`).join('')}</p>
-      <h3>Техника</h3><p>${d.categories.map((c) => `<span class="tag">${cat(c).icon} ${esc(cat(c).name)}</span>`).join('')}</p>
+      <h3>Техника</h3><p>${d.categories.map((c) => `<span class="tag">${catIcon(c)} ${esc(cat(c).name)}</span>`).join('')}</p>
       <h3>Опыт работы</h3><div class="desc">${esc(d.about)}</div>
       ${d.docTypes.length && (d.docsStatus === 'verified' || d.mine) ? `<h3>Документы</h3>
         <div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus] || ''}${d.mine && d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) : ''}</div>
@@ -573,7 +588,7 @@ async function pageDriverForm(head, city) {
   const d = await api('/api/my/driver');
   const dr = draft.get('driver');
   const sel = { categories: new Set(dr.categories || d?.categories || []), licenses: new Set(dr.licenses || d?.licenses || []) };
-  const chips = (key, items) => `<div class="pick" data-key="${key}">${items.map((x) => { const v = x.id ?? x; return `<span class="chip ${sel[key].has(v) ? 'on' : ''}" data-v="${esc(v)}">${x.icon ? x.icon + ' ' : ''}${esc(x.name ?? x)}</span>`; }).join('')}</div>`;
+  const chips = (key, items) => `<div class="pick" data-key="${key}">${items.map((x) => { const v = x.id ?? x; return `<span class="chip ${sel[key].has(v) ? 'on' : ''}" data-v="${esc(v)}">${key === 'categories' ? catIcon(v) : ''}${esc(x.name ?? x)}</span>`; }).join('')}</div>`;
   $app.innerHTML = head + `<form id="df" class="box">
     <div class="probar" style="margin-top:0"><span>📋 <b>Требования к анкете:</b> укажите стаж, опишите опыт, отметьте права и технику. Заказчики видят анкету и звонят вам напрямую — бесплатно.</span></div>
     ${d ? `<p class="muted">У вас уже есть анкета — здесь можно её изменить. ${d.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}</p>` : ''}
@@ -787,7 +802,7 @@ async function pageProfile() {
       <button class="btn sm danger" id="drvDel">✕</button></div>`
       : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
-    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
+    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b class="cname">${catIcon(r.category)} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
       <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}</div>${o.comment ? `<div class="desc">${esc(o.comment)}</div>` : ''}</div>
