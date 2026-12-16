@@ -526,7 +526,7 @@ app.get('/driver/:id', (req, res) => {
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: ${siteUrl(req)}/sitemap.xml\n`));
 app.get('/sitemap.xml', (req, res) => {
   const site = siteUrl(req);
-  const urls = ['/', '/terms.html', '/privacy.html'].map((u) => `<url><loc>${site}${u}</loc></url>`)
+  const urls = ['/', '/terms.html', '/privacy.html', '/offer.html', '/refund.html'].map((u) => `<url><loc>${site}${u}</loc></url>`)
     .concat(db.listings.filter((l) => l.active && shown(l)).map((l) => `<url><loc>${site}/listing/${l.id}</loc><lastmod>${new Date(l.updatedAt || l.createdAt).toISOString().slice(0, 10)}</lastmod></url>`));
   res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
 });

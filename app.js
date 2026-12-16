@@ -1044,7 +1044,7 @@ async function pageProfile() {
     <h2>Настройки</h2>
     ${u.hasPassword ? `<form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
       <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>` : ''}
-    <div class="box"><a href="terms.html" target="_blank" class="forgot" style="margin:0">📄 Правила площадки</a><br><a href="privacy.html" target="_blank" class="forgot">🔒 Политика конфиденциальности</a>
+    <div class="box"><a href="terms.html" target="_blank" class="forgot" style="margin:0">📄 Правила площадки</a><br><a href="offer.html" target="_blank" class="forgot">📃 Публичная оферта</a><br><a href="refund.html" target="_blank" class="forgot">↩️ Условия возврата</a><br><a href="privacy.html" target="_blank" class="forgot">🔒 Политика конфиденциальности</a>
       <br><button class="btn danger" id="delAcc" style="margin-top:14px">Удалить аккаунт</button>
       <p class="muted" style="font-size:12px">Удалятся профиль, объявления, заявки, анкета водителя, документы и отзывы. Это нельзя отменить.</p></div>`;
   document.getElementById('delAcc').onclick = () => {
