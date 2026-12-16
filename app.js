@@ -404,13 +404,13 @@ async function pageNew(params) {
     if (!ME.user.pro && !IOS_APP) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
     html += `<form id="lf" class="box">
       <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
+      <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
       <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>${describeBtn()}
       <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
-      <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
       <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
       ${left <= 0 ? `<p class="muted">Лимит объявлений исчерпан.${IOS_APP ? '' : ' <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или'} Снимите старое объявление в профиле.</p>` : ''}
     </form>`;
@@ -436,7 +436,7 @@ async function pageNew(params) {
     const saveDraft = draft.bind('listing', document.getElementById('lf'), () => ({ deal }));
     document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { setDeal(b.dataset.d); saveDraft(); });
     setDeal(deal);
-    bindHelper(document.getElementById('lf'), () => deal, saveDraft);
+    bindHelper(document.getElementById('lf'), () => deal, photos, saveDraft);
     bindPhotoPicker('ph', 'pf', photos, ME.limits.photos, `Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)'));
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
@@ -460,7 +460,8 @@ async function pageNew(params) {
 // ---------- Редактирование своего объявления и заявки ----------
 // Помощь с объявлением: вид техники подбирается по названию, описание пишется по кнопке
 const describeBtn = () => `<div class="helper"><button type="button" class="btn sm ghost" data-describe>✨ Написать описание</button><button type="button" class="linkb" data-undo hidden>Вернуть мой текст</button></div>${META.ai ? '<p class="muted" style="margin:6px 0 0;font-size:12px">Текст пишет ИИ Google по данным объявления. Телефон ему не передаём.</p>' : ''}`;
-function bindHelper(form, getDeal, changed = () => {}) {
+const photoBtn = () => META.ai ? '<div class="helper"><button type="button" class="btn sm ghost" data-byphoto>✨ Заполнить по фото</button></div><p class="muted" style="margin:6px 0 0;font-size:12px">ИИ Google посмотрит первое фото и заполнит название, технику и описание.</p>' : '';
+function bindHelper(form, getDeal, photos, changed = () => {}) {
   let chosen = !!form.category.value, timer; // выбрал сам человек — не меняем
   form.category.addEventListener('change', () => { chosen = true; });
   form.title.addEventListener('input', () => {
@@ -473,19 +474,26 @@ function bindHelper(form, getDeal, changed = () => {}) {
   });
   const btn = form.querySelector('[data-describe]'), undo = form.querySelector('[data-undo]'), area = form.description;
   let before = '';
-  btn.onclick = async () => {
-    if (!form.title.value.trim()) { toast('Сначала укажите название'); return form.title.focus(); }
-    btn.disabled = true; btn.textContent = 'Пишем…';
+  const fill = async (b, photo) => {
+    const label = b.textContent;
+    b.disabled = true; b.textContent = photo ? 'Смотрим фото…' : 'Пишем…';
     try {
       const notes = area.value;
-      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: form.category.value, deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, notes } });
+      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, notes, photo } });
       before = notes; undo.hidden = !before.trim();
       area.value = r.description; area.style.height = 'auto'; area.style.height = area.scrollHeight + 4 + 'px';
-      if (r.category && !form.category.value) form.category.value = r.category;
+      if (!form.title.value.trim()) form.title.value = r.title;
+      if (r.category && !chosen) form.category.value = r.category;
       changed(); toast('Готово. Проверьте текст и дополните: год, состояние, условия');
     } catch (e) { handleErr(e); }
-    btn.disabled = false; btn.textContent = '✨ Написать описание';
+    b.disabled = false; b.textContent = label;
   };
+  btn.onclick = () => {
+    if (!form.title.value.trim()) { toast('Сначала укажите название'); return form.title.focus(); }
+    fill(btn);
+  };
+  const byPhoto = form.querySelector('[data-byphoto]');
+  if (byPhoto) byPhoto.onclick = () => photos.length ? fill(byPhoto, photos[0]) : toast('Сначала добавьте фото');
   undo.onclick = () => { area.value = before; undo.hidden = true; changed(); };
 }
 async function pageEditListing(id) {
@@ -496,17 +504,17 @@ async function pageEditListing(id) {
   const photos = [...l.photos];
   $app.innerHTML = `<h1>Изменить объявление</h1><form id="lf" class="box">
     <div class="seg" style="margin:0"><button type="button" data-d="rent" class="${deal === 'rent' ? 'on' : ''}">Сдаю в аренду</button><button type="button" data-d="sale" class="${deal === 'sale' ? 'on' : ''}">Продаю</button></div>
+    <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
     <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>${describeBtn()}
     <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(l.phone || ME.user.phone)}">
-    <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
   bindPhotoPicker('ph', 'pf', photos, ME.limits.photos);
-  bindHelper(document.getElementById('lf'), () => deal);
+  bindHelper(document.getElementById('lf'), () => deal, photos);
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {

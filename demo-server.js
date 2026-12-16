@@ -749,10 +749,18 @@ function plainDescription({ title, deal, city, price, unit, ky }) {
     : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
 }
 app.get('/api/guess-category', (req, res) => res.json({ category: guessCategory(String(req.query.title || '').slice(0, 100)) }));
+// Фото для ИИ: уменьшаем, вместе с этим пропадают скрытые данные снимка (место съёмки, телефон)
+async function photoForAi(p) {
+  if (!sharp || typeof p !== 'string') return null;
+  const own = /^\/uploads\/([a-f0-9]{16}\.(?:jpg|png|webp))$/.exec(p), data = /^data:image\/(?:jpeg|png|webp);base64,(.+)$/.exec(p);
+  const src = own ? path.join(UPLOADS, own[1]) : data ? Buffer.from(data[1], 'base64') : null;
+  if (!src) return null;
+  try { return 'data:image/jpeg;base64,' + (await sharp(src).rotate().resize({ width: 768, height: 768, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 75 }).toBuffer()).toString('base64'); } catch { return null; }
+}
 app.post('/api/describe', requireAuth, async (req, res) => {
   const b = req.body, u = req.user;
-  const title = String(b.title || '').trim().slice(0, 100).replace(/[.\s]+$/, '');
-  if (!title) return res.status(400).json({ error: 'Сначала укажите название' });
+  let title = String(b.title || '').trim().slice(0, 100).replace(/[.\s]+$/, '');
+  if (!title && !b.photo) return res.status(400).json({ error: 'Сначала укажите название' });
   const category = CATEGORIES.some((c) => c.id === b.category) ? b.category : guessCategory(title);
   const f = { title, deal: b.deal === 'sale' ? 'sale' : 'rent', city: CITIES.includes(b.city) ? b.city : CITIES[0], price: Math.max(0, Math.round(Number(b.price)) || 0),
     unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', ky: req.headers['x-lang'] === 'ky' };
@@ -760,15 +768,23 @@ app.post('/api/describe', requireAuth, async (req, res) => {
   const key = 'ai:' + u.id;
   // Бесплатный ИИ — только для номеров Кыргызстана: в Европе правила Google требуют платный тариф
   if (ai.ready() && u.phone.startsWith('+996') && !waitMs(key, 10)) {
-    hit(key, 60 * 60e3);
-    const noPhone = (s) => s.replace(/\+?\d[\d\s()-]{7,}\d/g, '').replace(/\S+@\S+/g, '');
-    const facts = [`Название: ${noPhone(title)}`, category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`,
-      f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
-    try { return res.json({ category, description: await ai.describe(facts, f.ky ? 'ky' : 'ru'), ai: true }); } catch (e) { console.error('[ИИ]', e.message); }
+    const image = b.photo ? await photoForAi(b.photo) : null;
+    if (title || image) {
+      hit(key, 60 * 60e3);
+      const noPhone = (s) => s.replace(/\+?\d[\d\s()-]{7,}\d/g, '').replace(/\S+@\S+/g, '');
+      const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`,
+        f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
+      try {
+        const r = await ai.describe({ facts, image, lang: f.ky ? 'ky' : 'ru', categories: CATEGORIES });
+        if (!title && !r.title) return res.status(400).json({ error: 'На фото не видно техники. Напишите название' });
+        if (r.description) return res.json({ title: title || r.title, category: category || r.category, description: r.description, ai: true });
+      } catch (e) { console.error('[ИИ]', e.message); }
+    }
   }
+  if (!title) return res.status(503).json({ error: 'Не получилось распознать фото. Напишите название' });
   const plain = plainDescription(f);
   const rest = notes.replace(plain, '').trim();
-  res.json({ category, description: rest ? plain + '\n' + rest : plain, ai: false });
+  res.json({ title, category, description: rest ? plain + '\n' + rest : plain, ai: false });
 });
 // Сортировка по цене сравнивает сравнимое: аренда по единицам (час, смена, день…), продажа отдельно, «договорная» в конце
 const PRICE_UNITS = ['час', 'смена', 'день', 'рейс', 'м³', 'тонна'];
