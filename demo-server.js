@@ -173,11 +173,13 @@ const STORAGE = process.env.STORAGE_DIR || __dirname;
 const DATA_DIR = path.join(STORAGE, 'data');
 const UPLOADS = path.join(STORAGE, 'uploads');
 const PRIVATE = path.join(STORAGE, 'private-docs'); // не раздаётся как статика
+const THUMBS = path.join(STORAGE, 'thumbs'); // уменьшенные фото; папку можно удалить, она создастся заново
 const PUBLIC = path.join(__dirname, 'public');
 const DB_FILE = path.join(DATA_DIR, 'db.json');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS, { recursive: true });
 fs.mkdirSync(PRIVATE, { recursive: true });
+fs.mkdirSync(THUMBS, { recursive: true });
 
 // ---------- Справочники ----------
 const CATEGORIES = [
@@ -254,6 +256,24 @@ function save() {
     fs.renameSync(DB_FILE + '.tmp', DB_FILE);
   }, 100);
 }
+// Хостинг останавливает сервер перед обновлением: дописываем базу, чтобы не потерять последние изменения
+if (process.on) for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  if (saveTimer) { clearTimeout(saveTimer); fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DB_FILE + '.tmp', DB_FILE); }
+  process.exit(0);
+});
+// Копия базы раз в день, храним 14 последних. Защищает от ошибки в данных; от потери диска — снимки самого хостинга
+const BACKUPS = path.join(DATA_DIR, 'backups');
+function backupDb() {
+  try {
+    if (!fs.existsSync(DB_FILE)) return;
+    fs.mkdirSync(BACKUPS, { recursive: true });
+    const file = path.join(BACKUPS, `db-${new Date().toISOString().slice(0, 10)}.json`);
+    if (fs.existsSync(file)) return;
+    fs.copyFileSync(DB_FILE, file + '.tmp'); fs.renameSync(file + '.tmp', file);
+    fs.readdirSync(BACKUPS).filter((f) => /^db-[\d-]+\.json$/.test(f)).sort().slice(0, -14).forEach((f) => fs.rmSync(path.join(BACKUPS, f), { force: true }));
+  } catch (e) { console.error('[КОПИЯ БАЗЫ] не удалась:', e.message); }
+}
+if (PROD) { backupDb(); setInterval(backupDb, 36e5).unref(); }
 const id = () => crypto.randomBytes(8).toString('hex');
 const now = () => Date.now();
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
@@ -420,7 +440,28 @@ const mask = (s) => s.includes('@') ? s.replace(/^(.{2}).*(@.*)$/, '$1***$2') : 
 const app = express();
 app.set('trust proxy', 1); // хостинг стоит за прокси: настоящий IP посетителя
 app.use(express.json({ limit: '25mb' }));
-app.use('/uploads', express.static(UPLOADS, { maxAge: '7d' }));
+app.get('/healthz', (req, res) => res.json({ ok: true })); // хостинг проверяет, что сервер жив
+app.use('/uploads', express.static(UPLOADS, { maxAge: '30d', immutable: true })); // имя файла случайное, содержимое не меняется
+// Уменьшенное фото для карточек: делаем при первом показе и храним. Если не вышло — отдаём обычное
+let sharp = null;
+try { sharp = require('sharp'); if (sharp) { sharp.cache(false); sharp.concurrency(1); } } catch { /* без sharp сайт работает, просто фото тяжелее */ }
+const thumbJobs = new Map();
+app.use('/thumb', express.static(THUMBS, { maxAge: '30d', immutable: true }));
+app.get('/thumb/:name', async (req, res) => {
+  const m = /^([a-f0-9]{16}\.(?:jpg|png|webp))\.webp$/.exec(req.params.name);
+  const src = m && path.join(UPLOADS, m[1]);
+  if (!src || !fs.existsSync(src)) return res.status(404).json({ error: 'Не найдено' });
+  const out = path.join(THUMBS, req.params.name);
+  try {
+    if (!sharp) throw new Error('нет sharp');
+    if (!thumbJobs.has(out)) {
+      thumbJobs.set(out, sharp(src).rotate().resize({ width: 480, height: 480, fit: 'inside', withoutEnlargement: true }).webp({ quality: 70 }).toFile(out + '.tmp')
+        .then(() => fs.renameSync(out + '.tmp', out)).finally(() => thumbJobs.delete(out)));
+    }
+    await thumbJobs.get(out);
+    res.sendFile(out, { maxAge: '30d', immutable: true });
+  } catch { res.redirect('/uploads/' + m[1]); }
+});
 // Сөздүктү мобилдик колдонмо (жана анын веб-версиясы) башка даректен окуйт
 app.use('/i18n', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
 app.use(express.static(PUBLIC));
@@ -445,6 +486,12 @@ app.use('/api', (req, res, next) => {
 });
 app.use('/api', auth);
 
+// Удалить фото с диска вместе с уменьшенной копией
+const dropPhotos = (urls) => urls.forEach((x) => {
+  if (!x || !x.startsWith('/uploads/')) return;
+  fs.rmSync(path.join(UPLOADS, x.slice(9)), { force: true });
+  fs.rmSync(path.join(THUMBS, x.slice(9) + '.webp'), { force: true });
+});
 function savePhoto(dataUrl) {
   const m = /^data:image\/(jpeg|png|webp);base64,(.+)$/.exec(dataUrl || '');
   if (!m) return null;
@@ -726,7 +773,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
 function mergePhotos(oldPhotos, incoming, max) {
   const list = (Array.isArray(incoming) ? incoming : []).slice(0, max);
   const kept = list.map((p) => (typeof p === 'string' && p.startsWith('data:') ? savePhoto(p) : oldPhotos.includes(p) ? p : null)).filter(Boolean);
-  oldPhotos.filter((p) => !kept.includes(p) && p.startsWith('/uploads/')).forEach((p) => fs.rmSync(path.join(UPLOADS, p.slice(9)), { force: true }));
+  dropPhotos(oldPhotos.filter((p) => !kept.includes(p)));
   return kept;
 }
 // Редактирование своего объявления
@@ -757,6 +804,7 @@ app.post('/api/listings/:id/toggle', requireAuth, (req, res) => {
 app.delete('/api/listings/:id', requireAuth, (req, res) => {
   const i = db.listings.findIndex((x) => x.id === req.params.id && x.ownerId === req.user.id);
   if (i < 0) return res.status(404).json({ error: 'Не найдено' });
+  dropPhotos(db.listings[i].photos);
   db.listings.splice(i, 1); save();
   res.json({ ok: true });
 });
@@ -1036,10 +1084,9 @@ app.delete('/api/my/driver', requireAuth, (req, res) => {
 app.delete('/api/me', requireAuth, (req, res) => {
   const u = req.user;
   if (!checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный пароль' });
-  const rmFiles = (urls) => urls.forEach((x) => x && x.startsWith('/uploads/') && fs.rmSync(path.join(UPLOADS, x.slice(9)), { force: true }));
-  db.listings.filter((l) => l.ownerId === u.id).forEach((l) => rmFiles(l.photos));
-  db.requests.filter((r) => r.ownerId === u.id).forEach((r) => rmFiles(r.photos));
-  db.drivers.filter((d) => d.ownerId === u.id).forEach((d) => { rmFiles([d.photo]); d.docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true })); });
+  db.listings.filter((l) => l.ownerId === u.id).forEach((l) => dropPhotos(l.photos));
+  db.requests.filter((r) => r.ownerId === u.id).forEach((r) => dropPhotos(r.photos));
+  db.drivers.filter((d) => d.ownerId === u.id).forEach((d) => { dropPhotos([d.photo]); d.docs.forEach((x) => x.file && fs.rmSync(path.join(PRIVATE, x.file), { force: true })); });
   db.listings = db.listings.filter((l) => l.ownerId !== u.id);
   db.requests = db.requests.filter((r) => r.ownerId !== u.id);
   db.requests.forEach((r) => (r.offers = r.offers.filter((o) => o.userId !== u.id)));

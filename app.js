@@ -106,13 +106,14 @@ const draft = {
 };
 const needLogin = (back) => { toast('Сначала войдите или зарегистрируйтесь'); sessionStorage.setItem('back', back); location.hash = '#/profile'; };
 // Фото: миниатюры, просмотр на весь экран, выбор файлов
-const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
+const small = (p) => p.startsWith('/uploads/') ? '/thumb/' + p.slice(9) + '.webp' : p; // уменьшенная копия для карточек
+const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(small(p))}" data-full="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
 document.addEventListener('click', (e) => {
   const img = e.target.closest('img.zoom');
   if (!img) return;
   e.preventDefault();
   const box = document.createElement('div'); box.className = 'lightbox';
-  box.innerHTML = `<img src="${esc(img.src)}" alt=""><button aria-label="Закрыть">✕</button>`;
+  box.innerHTML = `<img src="${esc(img.dataset.full || img.src)}" alt=""><button aria-label="Закрыть">✕</button>`;
   box.onclick = () => box.remove();
   document.body.appendChild(box);
 });
@@ -221,9 +222,8 @@ const topInfo = (l) => l.top ? `<p style="margin:0 0 8px"><span class="vip">🔥
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-top]'); if (b) topSheet(b.dataset.top); });
 function cardHtml(l) {
   const c = cat(l.category);
-  const ph = l.photos?.[0] ? `style="background-image:url('${esc(l.photos[0])}')"` : '';
   return `<a class="card ${l.ownerPro ? 'pro' : ''} ${l.top ? 'is-top' : ''}" href="#/listing/${l.id}">
-    <div class="ph" ${ph}>${l.photos?.[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
+    <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
     <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
@@ -261,7 +261,7 @@ async function pageHome() {
 async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
-  const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt=""></div>`;
+  const gal = l.photos.length ? l.photos.map((p, i) => `<img src="${esc(p)}" alt=""${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt=""></div>`;
   const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
   const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
   $app.innerHTML = `
@@ -495,7 +495,7 @@ async function pageEditRequest(id) {
 // ---------- Водители ----------
 const EXP_OPTS = [{ id: '', name: 'Любой стаж' }, { id: '1', name: 'Стаж от 1 года' }, { id: '3', name: 'от 3 лет' }, { id: '5', name: 'от 5 лет' }, { id: '10', name: 'от 10 лет' }];
 const years = (n) => n === 0 ? 'менее года' : `${n} ${n % 10 === 1 && n % 100 !== 11 ? 'год' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'года' : 'лет'}`;
-const avatar = (d, cls = 'dava') => d.photo ? `<div class="${cls}" style="background-image:url('${esc(d.photo)}')"></div>` : `<div class="${cls}">👷</div>`;
+const avatar = (d, cls = 'dava') => d.photo ? `<div class="${cls}" style="background-image:url('${esc(small(d.photo))}')"></div>` : `<div class="${cls}">👷</div>`;
 const DOC_STATUS = { pending: '⏳ Документы на проверке', verified: '✅ Документы проверены', rejected: '❌ Документы не приняты' };
 const verifiedBadge = (d) => d.docsStatus === 'verified' ? '<span class="vbadge">✅ Документы проверены</span>' : '';
 const salaryText = (d) => d.salary ? `${money(d.salary)} <span class="muted">/ ${esc(d.salaryUnit)}</span>` : 'Оплата договорная';
@@ -770,7 +770,7 @@ async function pageProfile() {
     <a class="btn ghost" href="#/favorites">❤️ Избранное</a>
     <h2>Мои объявления</h2>
     <div class="box">${listings.length ? listings.map((l) => `<div class="mylist">
-      <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}</a>
+      <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(small(l.photos[0]))}')` : ''}">${l.photos[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}</a>
       <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
       ${l.active && !IOS_APP ? `<div style="flex:1 0 100%">${topInfo(l)}<button type="button" class="btn gold sm" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
