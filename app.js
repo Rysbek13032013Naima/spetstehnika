@@ -1,4 +1,4 @@
-// Spectehnika.kg — клиентская часть (без фреймворков)
+// Specteh.KG — клиентская часть (без фреймворков)
 const $app = document.getElementById('app');
 let META = null, ME = null;
 const IOS_APP = window.Capacitor?.getPlatform?.() === 'ios';
@@ -65,7 +65,7 @@ async function share(path, text) {
   // В демо нет сервера, поэтому там только адрес с решёткой. На сайте — обычный: у него есть превью
   const url = window.__demoRequire ? location.origin + location.pathname + '#' + path : location.origin + path;
   if (navigator.share) {
-    try { await navigator.share({ title: 'Spectehnika.kg', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.share({ title: 'Specteh.KG', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
   const m = modal(`<h2 style="margin-top:0">Поделиться</h2><p class="desc" style="margin-top:0">${esc(text)}</p>
     <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text + '\n' + url)}">Отправить в WhatsApp</a>
@@ -103,9 +103,9 @@ document.addEventListener('click', (e) => {
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
 // Первое сообщение в WhatsApp сразу на двух языках: неизвестно, на каком говорит собеседник
 const WA_TEXT = {
-  listing: (title) => `Ассалааму алайкум!\nSpectehnika.kg сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Spectehnika.kg.`,
-  driver: `Ассалааму алайкум!\nSpectehnika.kg сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Spectehnika.kg.`,
-  request: (tech) => `Ассалааму алайкум!\nSpectehnika.kg сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Spectehnika.kg: ${tech}.`,
+  listing: (title) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Specteh.KG.`,
+  driver: `Ассалааму алайкум!\nSpecteh.KG сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Specteh.KG.`,
+  request: (tech) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Specteh.KG: ${tech}.`,
 };
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
@@ -357,7 +357,7 @@ async function pageUser(id) {
       <div style="font-size:56px">👤</div>
       <h1 style="margin:4px 0">${esc(u.name)} ${u.pro ? '<span class="badge">⭐ PRO</span>' : ''}</h1>
       <div class="big-rating">${u.rating.count ? `<span class="stars">${stars(u.rating.avg)}</span> <b>${u.rating.avg.toFixed(1)}</b> <span class="muted">· ${u.rating.count} отзыв(ов)</span>` : '<span class="muted">Пока нет отзывов</span>'}</div>
-      <p class="muted">На Spectehnika.kg с ${date(u.createdAt)}</p>
+      <p class="muted">На Specteh.KG с ${date(u.createdAt)}</p>
       ${statsHtml(u.stats)}
       ${ME?.user.id === u.id ? '' : `<div class="row" style="margin-top:12px;justify-content:center;gap:14px">${reportBtn('user', u.id, 'Пожаловаться на пользователя')}
         ${ME ? `<button type="button" class="linkbtn" id="blockBtn">${u.blocked ? '✅ Разблокировать' : '🚫 Заблокировать'}</button>` : ''}</div>
@@ -803,7 +803,7 @@ async function pageDriver(id) {
       ${d.docTypes.length && (d.docsStatus === 'verified' || d.mine) ? `<h3>Документы</h3>
         <div class="docstat ${d.docsStatus}">${DOC_STATUS[d.docsStatus] || ''}${d.mine && d.docsStatus === 'rejected' && d.docsReason ? ': ' + esc(d.docsReason) : ''}</div>
         <ul class="doclist">${d.docTypes.map((t) => `<li>${d.docsStatus === 'verified' ? '✅' : '📄'} ${esc(t)}</li>`).join('')}</ul>
-        ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spectehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
+        ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Specteh.KG. Сами фото документов не публикуются.</p>' : ''}` : ''}
       <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>${d.mine ? '' : reportBtn('driver', d.id)}
     </div>
     <button type="button" class="btn ghost sm" style="width:100%;margin-bottom:12px" data-share="/driver/${d.id}" data-text="${esc(d.name + ' — водитель, стаж ' + years(d.experience) + ', ' + d.city)}">↗️ Поделиться</button>
@@ -921,7 +921,7 @@ function resize(file) {
 async function pagePro() {
   const pro = ME?.user.pro;
   $app.innerHTML = `
-    <div class="hero"><h1>⭐ Spectehnika.kg PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
+    <div class="hero"><h1>⭐ Specteh.KG PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
     ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
     <div class="plans">${META.plans.map((p) => `<div class="plan ${p.badge ? 'best' : ''}">${p.badge ? `<span class="badge">${p.badge}</span>` : ''}
       <b>${esc(p.name)}</b><div class="sum">${money(p.price)}</div><div class="muted" style="margin:-8px 0 12px">${Math.round(p.price / p.months)} сом в месяц</div>
@@ -1200,7 +1200,7 @@ function renderInstall() {
   if (!slot) return;
   let hidden = false; try { hidden = localStorage.getItem('installHidden') === '1'; } catch {}
   if (isStandalone() || hidden || (!installEvt && !isIOS)) return (slot.innerHTML = '');
-  slot.innerHTML = `<div class="install"><img src="icons/icon-192.png" alt=""><div style="flex:1"><b>Приложение Spectehnika.kg</b>
+  slot.innerHTML = `<div class="install"><img src="icons/icon-192.png" alt=""><div style="flex:1"><b>Приложение Specteh.KG</b>
     <div class="muted" style="font-size:13px">${installEvt ? 'Иконка на главном экране, открывается в один тап' : 'Нажмите <b>Поделиться</b> <span style="font-size:15px">⎋</span> внизу Safari → <b>«На экран Домой»</b>'}</div></div>
     ${installEvt ? '<button class="btn sm" id="instBtn">Установить</button>' : ''}<button class="x" id="instX" aria-label="Скрыть">✕</button></div>`;
   document.getElementById('instX').onclick = () => { try { localStorage.setItem('installHidden', '1'); } catch {} slot.innerHTML = ''; };

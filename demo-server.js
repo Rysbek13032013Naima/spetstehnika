@@ -145,7 +145,7 @@ window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",
 })();
 
 ;(function (require, process, Buffer, __dirname) {
-// Spectehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
+// Specteh.KG — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
 const notify = require('./notify'); // первым: загружает настройки из .env
 const finik = require('./finik'); // оплата картой банка/QR с автоматическим подтверждением
 const ai = require('./ai'); // описание объявления
@@ -497,14 +497,14 @@ function sharePage(req, res, { url, title, text, image, body, index }) {
   const tags = `<base href="/">
 ${index ? '' : '<meta name="robots" content="noindex">\n'}<link rel="canonical" href="${site}${url}">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Spectehnika.kg">
+<meta property="og:site_name" content="Specteh.KG">
 <meta property="og:title" content="${t}">
 <meta property="og:description" content="${d}">
 <meta property="og:url" content="${site}${url}">
 <meta property="og:image" content="${site}${img}">
 <meta name="twitter:card" content="summary_large_image">`;
   res.type('html').send(indexHtml().replace(/<!--SEO-->[\s\S]*<!--\/SEO-->/, () => tags)
-    .replace(/<title>.*<\/title>/, () => `<title>${t} — Spectehnika.kg</title>`)
+    .replace(/<title>.*<\/title>/, () => `<title>${t} — Specteh.KG</title>`)
     .replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${d}">`)
     .replace('<main id="app"></main>', () => `<main id="app">${body}</main>`));
 }
@@ -662,7 +662,7 @@ app.post('/api/auth/code', async (req, res) => {
   if (codes.size > 2000) for (const [p, c] of codes) if (c.exp < now()) codes.delete(p);
   const code = String(crypto.randomInt(1000, 10000));
   codes.set(phone, { code, exp: now() + 10 * 60e3, tries: 0, sentAt: now() });
-  const r = await notify.sendSms(phone, (req.headers['x-lang'] === 'ky' ? 'Spectehnika.kg тастыктоо коду: ' : 'Код подтверждения Spectehnika.kg: ') + code);
+  const r = await notify.sendSms(phone, (req.headers['x-lang'] === 'ky' ? 'Specteh.KG тастыктоо коду: ' : 'Код подтверждения Specteh.KG: ') + code);
   if (!r.ok) {
     console.error(`[SMS не отправлено] ${r.error}`);
     if (PROD) { codes.delete(phone); return res.status(500).json({ error: 'Не удалось отправить SMS. Попробуйте позже' }); }
@@ -749,8 +749,8 @@ app.post('/api/auth/forgot', async (req, res) => {
   db.resets[u.id] = { hash: sha(code), exp: now() + 15 * 60e3, tries: 0, sentAt: now() };
   save();
   const ky = req.headers['x-lang'] === 'ky';
-  const text = ky ? `Spectehnika.kg: сырсөздү калыбына келтирүү коду ${code}. Аны эч кимге айтпаңыз.` : `Spectehnika.kg: код для восстановления пароля ${code}. Никому не сообщайте его.`;
-  const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Spectehnika.kg' : 'Восстановление пароля — Spectehnika.kg', text);
+  const text = ky ? `Specteh.KG: сырсөздү калыбына келтирүү коду ${code}. Аны эч кимге айтпаңыз.` : `Specteh.KG: код для восстановления пароля ${code}. Никому не сообщайте его.`;
+  const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Specteh.KG' : 'Восстановление пароля — Specteh.KG', text);
   if (!r.ok) {
     console.error(`[EMAIL не отправлено] ${r.error}`);
     if (!PROD) console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
@@ -1574,7 +1574,7 @@ app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
   try {
     const url = await finik.createPayment({
       paymentId, amount: p.amount, lang: req.headers['x-lang'], redirectPath: '/paid.html?id=' + p.id,
-      title: 'Spectehnika.kg ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
+      title: 'Specteh.KG ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
     });
     // Прежние номера храним: клиент мог оплатить по старой ссылке
     Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now() });
@@ -1650,7 +1650,7 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`Spectehnika.kg запущен: http://localhost:${PORT}`);
+  console.log(`Specteh.KG запущен: http://localhost:${PORT}`);
   console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
   console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает Mbank QR с проверкой админом (см. README)'}`);
   console.log(`SMS для входа: ${notify.smsReady() ? 'настроены' : 'НЕ настроены (SMS_LOGIN, SMS_PASSWORD, SMS_SENDER в .env)'}`);
