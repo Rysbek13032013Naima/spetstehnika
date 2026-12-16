@@ -62,7 +62,8 @@ document.addEventListener('click', async (e) => {
 });
 // Поделиться: меню телефона, а где его нет — WhatsApp или копирование ссылки
 async function share(path, text) {
-  const url = location.origin + location.pathname + '#' + path;
+  // В демо нет сервера, поэтому там только адрес с решёткой. На сайте — обычный: у него есть превью
+  const url = window.__demoRequire ? location.origin + location.pathname + '#' + path : location.origin + path;
   if (navigator.share) {
     try { await navigator.share({ title: 'Spectehnika.kg', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -238,7 +239,7 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-to
 function cardHtml(l) {
   const c = cat(l.category);
   return `<a class="card ${l.ownerPro ? 'pro' : ''} ${l.top ? 'is-top' : ''}" href="#/listing/${l.id}">
-    <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
+    <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="${esc(l.title)}" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
     <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
@@ -251,7 +252,7 @@ const catImg = (id) => `cat/${id || 'all'}.svg`;
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
     <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a></form>
-    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${c.name.split(" (")[0]}</span></button>`).join('')}</div>
+    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''} ${/[А-яё]{13}/.test(c.name) ? 'long' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${c.name.split(" (")[0]}</span></button>`).join('')}</div>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
       <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
@@ -276,7 +277,7 @@ async function pageHome() {
 async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
-  const gal = l.photos.length ? l.photos.map((p, i) => `<img src="${esc(p)}" alt=""${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt=""></div>`;
+  const gal = l.photos.length ? l.photos.map((p, i) => `<img src="${esc(p)}" alt="${esc(l.title)}${i ? ', ' + (i + 1) : ''}"${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}"></div>`;
   const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
   const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
   $app.innerHTML = `
@@ -1107,7 +1108,10 @@ async function route() {
   const back = key && key !== pageKey ? scrollPos[key] : 0;
   if (!key) { key = Date.now().toString(36) + no; history.replaceState({ page: key }, ''); }
   pageKey = key; route.busy = true;
-  const [p, qs] = (location.hash.slice(1) || '/').split('?');
+  // Обычный адрес /listing/… приходит из соцсетей и поиска. Дальше сайт живёт на адресах с решёткой
+  const direct = /^\/(listing|driver)\/\w+$/.test(location.pathname);
+  if (direct && location.hash) history.replaceState(history.state, '', '/' + location.hash);
+  const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
   const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
@@ -1123,6 +1127,8 @@ async function route() {
   if (no === routeNo) route.busy = false;
 }
 window.addEventListener('hashchange', route);
+// «Назад» к объявлению, открытому по обычному адресу: решётки нет, и hashchange не срабатывает
+window.addEventListener('popstate', () => { if (!location.hash && location.pathname !== '/' && !window.__demoRequire) route(); });
 // Тил которгуч: орусча ↔ кыргызча
 const langBtn = document.getElementById('langBtn');
 if (langBtn) { const ky = window.I18N?.lang === 'ky'; langBtn.textContent = ky ? '🌐 Русский' : '🌐 Кыргызча'; langBtn.onclick = () => window.I18N.setLang(ky ? 'ru' : 'ky'); }

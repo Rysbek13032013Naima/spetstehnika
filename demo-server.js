@@ -470,6 +470,53 @@ app.get('/thumb/:name', async (req, res) => {
 });
 // Сөздүктү мобилдик колдонмо (жана анын веб-версиясы) башка даректен окуйт
 app.use('/i18n', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
+// ---------- Страницы для соцсетей и поиска ----------
+// WhatsApp, Telegram и Google не видят адреса с решёткой, поэтому у объявления есть обычный адрес /listing/…
+const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const siteUrl = (req) => escHtml(String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, ''));
+const indexHtml = () => fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+const home = (req, res) => res.type('html').send(indexHtml().replaceAll('%SITE%', () => siteUrl(req)));
+app.get('/', home);
+app.get('/index.html', home);
+function sharePage(req, res, { url, title, text, image, body, index }) {
+  const site = siteUrl(req), t = escHtml(title), d = escHtml(String(text).replace(/\s+/g, ' ').trim().slice(0, 200));
+  const img = /^\/(uploads|demo)\//.test(image || '') ? escHtml(image) : '/og.png';
+  const tags = `<base href="/">
+${index ? '' : '<meta name="robots" content="noindex">\n'}<link rel="canonical" href="${site}${url}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Spectehnika.kg">
+<meta property="og:title" content="${t}">
+<meta property="og:description" content="${d}">
+<meta property="og:url" content="${site}${url}">
+<meta property="og:image" content="${site}${img}">
+<meta name="twitter:card" content="summary_large_image">`;
+  res.type('html').send(indexHtml().replace(/<!--SEO-->[\s\S]*<!--\/SEO-->/, () => tags)
+    .replace(/<title>.*<\/title>/, () => `<title>${t} — Spectehnika.kg</title>`)
+    .replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${d}">`)
+    .replace('<main id="app"></main>', () => `<main id="app">${body}</main>`));
+}
+const shown = (x) => x && !x.adminHidden && !bannedIds().has(x.ownerId);
+app.get('/listing/:id', (req, res) => {
+  const l = db.listings.find((x) => x.id === req.params.id);
+  if (!shown(l)) { res.status(404); return sharePage(req, res, { url: '/', title: 'Объявление не найдено', text: '', body: '' }); }
+  const price = l.price ? l.price.toLocaleString('ru-RU') + ' сом' + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Цена договорная';
+  const facts = `${l.deal === 'sale' ? 'Продажа' : 'Аренда'}, ${l.city}. ${price}`;
+  sharePage(req, res, { url: '/listing/' + l.id, title: l.title, text: `${facts}. ${l.description}`, image: l.photos[0], index: l.active,
+    body: `<h1>${escHtml(l.title)}</h1><p>${escHtml(facts)}</p><p class="desc">${escHtml(l.description)}</p>` });
+});
+// Анкеты водителей: превью для ссылки есть, но в поиск людей не отдаём
+app.get('/driver/:id', (req, res) => {
+  const d = db.drivers.find((x) => x.id === req.params.id);
+  if (!shown(d) || !d.active) { res.status(404); return sharePage(req, res, { url: '/', title: 'Анкета не найдена', text: '', body: '' }); }
+  sharePage(req, res, { url: '/driver/' + d.id, title: `${d.name} — водитель спецтехники`, text: `${d.city}. ${d.about || ''}`, image: d.photo, index: false, body: '' });
+});
+app.get('/robots.txt', (req, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: ${siteUrl(req)}/sitemap.xml\n`));
+app.get('/sitemap.xml', (req, res) => {
+  const site = siteUrl(req);
+  const urls = ['/', '/terms.html', '/privacy.html'].map((u) => `<url><loc>${site}${u}</loc></url>`)
+    .concat(db.listings.filter((l) => l.active && shown(l)).map((l) => `<url><loc>${site}/listing/${l.id}</loc><lastmod>${new Date(l.updatedAt || l.createdAt).toISOString().slice(0, 10)}</lastmod></url>`));
+  res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
+});
 app.use(express.static(PUBLIC));
 
 function auth(req, res, next) {
@@ -961,6 +1008,7 @@ app.post('/api/favorites/:id', requireAuth, (req, res) => {
 // --- Заявки клиентов (как inDriver)
 // ---------- Срок заявки и точная дата ----------
 const REQUEST_DAYS = 14; // сколько дней заявка видна исполнителям
+const REQUESTS_PER_DAY = 3; // новых заявок от одного человека за сутки: защита от спама
 const DAY = 864e5, KG_TIME = 6 * 36e5; // Бишкек: UTC+6, без перехода на летнее время
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
 const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
@@ -1015,6 +1063,7 @@ app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filt
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  if (db.requests.filter((x) => x.ownerId === req.user.id && x.createdAt > now() - DAY).length >= REQUESTS_PER_DAY) return res.status(429).json({ error: `За сутки можно подать до ${REQUESTS_PER_DAY} заявок. Попробуйте завтра` });
   const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
     place: readPlace(b.place), photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   r.expiresAt = requestUntil(r.date, r.createdAt);
