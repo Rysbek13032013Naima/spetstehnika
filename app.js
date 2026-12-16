@@ -278,8 +278,8 @@ async function pageHome() {
     tiles.forEach((x, i) => { x.classList.toggle('on', i === at); x.classList.toggle('hid', !open && i !== at && i > (at > CATS_SHORT ? CATS_SHORT - 1 : CATS_SHORT)); });
     all.textContent = open ? 'Свернуть ▴' : 'Показать все виды техники ▾'; all.setAttribute('aria-expanded', open);
   };
-  const pickCat = (id) => { state.category = id; open = false; drawCats(); reload(); };
-  all.onclick = () => { open = !open; drawCats(); };
+  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; open = false; drawCats(); reload(); };
+  all.onclick = () => { q.blur(); open = !open; drawCats(); };
   tiles.forEach((x) => x.onclick = () => pickCat(x.dataset.c));
   drawCats();
   // Подсказки: вид техники уже с первой буквы
