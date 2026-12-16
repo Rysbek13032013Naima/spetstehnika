@@ -182,7 +182,12 @@ const draft = {
     return save;
   },
 };
-const needLogin = (back) => { toast('Сначала войдите или зарегистрируйтесь'); sessionStorage.setItem('back', back); location.hash = '#/profile'; };
+const LOGIN_TITLE = 'Войти или создать профиль';
+// Окно входа поверх страницы; вошёл — открываем back. page — без входа показать нечего, после закрытия уходим на главную
+async function needLogin(back, page) {
+  if (await ensureLogin(back)) { if (location.hash === back) route(); else location.hash = back; } else if (page && location.hash === back) location.hash = '#/';
+}
+const toAccount = (hash, back) => { sessionStorage.setItem('back', back); document.querySelectorAll('.modal').forEach((m) => m.remove()); if (location.hash === hash) route(); else location.hash = hash; };
 // Фото: миниатюры, просмотр на весь экран, выбор файлов
 const small = (p) => p.startsWith('/uploads/') ? '/thumb/' + p.slice(9) + '.webp' : p; // уменьшенная копия для карточек
 const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(small(p))}" data-full="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
@@ -287,13 +292,13 @@ function bindEyes() {
 function bindPwHints(f) {
   const box = f.querySelector('.hints');
   const upd = () => {
-    const p = f.password.value, p2 = f.password2.value;
+    const p = f.password.value, p2 = f.password2?.value;
     box.innerHTML = PW_RULES.map(([fn, t]) => `<div class="${fn(p) ? 'ok' : ''}">${fn(p) ? '✓' : '○'} ${t}</div>`).join('') +
       (p2 ? `<div class="${p === p2 ? 'ok' : 'bad'}">${p === p2 ? '✓ Пароли совпадают' : '✕ Пароли не совпадают'}</div>` : '');
   };
-  f.password.addEventListener('input', upd); f.password2.addEventListener('input', upd); upd();
+  f.password.addEventListener('input', upd); f.password2?.addEventListener('input', upd); upd();
 }
-const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
+const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password2 && f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
 
 // ---------- Карточка объявления ----------
 const shortTime = (t) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -480,7 +485,7 @@ function reqHtml(r) {
 function bindOffers(reload) {
   document.querySelectorAll('.offer-f').forEach((f) => f.onsubmit = async (e) => {
     e.preventDefault();
-    if (!ME && !(await ensureLogin('#/requests', 'Подтвердите номер', 'Клиент увидит ваш номер и сможет позвонить. Пришлём SMS с кодом.'))) return;
+    if (!ME && !(await ensureLogin('#/requests', 'Чтобы откликнуться, введите номер телефона. Клиент увидит его и сможет позвонить.'))) return;
     try { await api(`/api/requests/${f.dataset.id}/offers`, { method: 'POST', body: { price: f.price.value, comment: f.comment.value } }); toast('Отклик отправлен! Теперь можно позвонить клиенту'); reload(); await loadMe(); }
     catch (err) { handleErr(err); }
   });
@@ -493,10 +498,12 @@ async function pageNew(params) {
   const city = state.city || META.cities[0];
   let html = `<h1>Подать</h1><div class="seg seg3"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">Есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Нужна техника</button><button data-t="driver" class="${t === 'driver' ? 'on' : ''}">Я водитель</button></div>`;
   // Заявку заполняют без входа, номер спросим при отправке. Для объявления и анкеты номер нужен сразу
-  if (!ME && (t !== 'request' || !META.sms)) {
-    if (!META.sms) return needLogin('#/new?t=' + t);
-    $app.innerHTML = html + '<div class="box narrow" id="smsb"></div>'; bindTabs();
-    return smsBox(document.getElementById('smsb'), () => pageNew(new URLSearchParams()), { title: 'Подтвердите номер', lead: t === 'driver' ? 'Чтобы заполнить анкету водителя, подтвердите номер телефона. Это бесплатно.' : 'Чтобы подать объявление, подтвердите номер телефона. Это бесплатно.', onPassword: () => { state.byPassword = true; needLogin('#/new?t=' + t); } });
+  if (!ME && t !== 'request') {
+    const [what, icon] = t === 'driver' ? ['заполнить анкету водителя', '👷'] : ['подать объявление', '🚜'];
+    $app.innerHTML = html + `<div class="box center guest"><div class="ic">${icon}</div><p>Чтобы ${what}, войдите или создайте профиль. Это бесплатно.</p><button type="button" class="btn" id="enter">${LOGIN_TITLE}</button></div>`; bindTabs();
+    const enter = async () => { if (await ensureLogin('#/new?t=' + t, `Чтобы ${what}, введите номер телефона. Это бесплатно.`)) pageNew(new URLSearchParams()); };
+    document.getElementById('enter').onclick = enter;
+    return void enter();
   }
   if (t === 'driver') return pageDriverForm(html, city);
   if (t === 'listing') {
@@ -556,7 +563,7 @@ async function pageNew(params) {
     bindPlace(document.getElementById('rf'), true, draft.bind('request', document.getElementById('rf')));
     document.getElementById('rf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])');
-      if (!ME && !(await ensureLogin('#/new?t=request', 'Подтвердите номер', 'На него придут ответы владельцев техники. Пришлём SMS с кодом.'))) return;
+      if (!ME && !(await ensureLogin('#/new?t=request', 'Заявка готова. Введите номер телефона, на него придут ответы владельцев техники.'))) return;
       btn.disabled = true; btn.textContent = 'Отправляем…';
       try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone?.value, noWa: !f.wa.checked, place: readPlace(f), photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
@@ -632,23 +639,29 @@ function bindCall(url, msg) {
     } catch (e) { toast(e.message); }
   });
 }
-// ---------- Вход по SMS: номер → код → имя (только новым) ----------
-function smsBox(box, done, { lead = '', title = 'Вход', onPassword } = {}) {
+// ---------- Вход по номеру. SMS подключены: номер → код → имя новым. Не подключены: номер → пароль или новый профиль ----------
+function authBox(box, done, { lead = '', back = '#/profile' } = {}) {
   let phone = '', timer;
   const stepPhone = () => {
     clearInterval(timer);
-    box.innerHTML = `<form novalidate><h2 style="margin-top:0">${title}</h2>${lead ? `<p class="muted" style="margin-top:0">${lead}</p>` : ''}
-      <label>Ваш номер телефона</label><div class="telf"><span class="notr">🇰🇬 +996</span><input name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="555 123 456" value="${esc(phone)}" aria-label="Ваш номер телефона"></div>
-      <button class="btn" style="margin-top:14px">Получить код</button>
-      <p class="muted center" style="font-size:12px">Нажимая «Получить код», вы принимаете <a href="terms.html" target="_blank">правила площадки</a> и <a href="privacy.html" target="_blank">политику конфиденциальности</a></p>
-      ${onPassword ? '<p class="center" style="margin:0"><button type="button" class="linkb" data-pw>Войти по паролю</button></p>' : ''}</form>`;
-    const f = box.querySelector('form'); f.phone.focus({ preventScroll: true });
-    if (onPassword) box.querySelector('[data-pw]').onclick = onPassword;
+    box.innerHTML = `<form novalidate><h2 style="margin-top:0">${LOGIN_TITLE}</h2>${lead ? `<p class="muted" style="margin-top:0">${lead}</p>` : ''}
+      <label>Номер телефона</label><div class="telf"><span class="notr">🇰🇬 +996</span><input name="phone" type="tel" inputmode="numeric" autocomplete="tel-national" placeholder="555 123 456" value="${esc(phone)}" aria-label="Номер телефона"></div>
+      <button class="btn" style="margin-top:14px">Продолжить</button>
+      <p class="muted center" style="font-size:12px">Нажимая «Продолжить», вы принимаете <a href="terms.html" target="_blank">правила площадки</a> и <a href="privacy.html" target="_blank">политику конфиденциальности</a></p>
+      <p class="center" style="margin:0"><button type="button" class="linkb" data-pw>${META.sms ? 'Войти по паролю' : 'Войти по email'}</button></p></form>`;
+    const f = box.querySelector('form'), go = f.querySelector('.btn'); f.phone.focus({ preventScroll: true });
+    const ready = () => go.classList.toggle('wait', f.phone.value.replace(/\D/g, '').length < 9); // бледная, пока номер неполный
+    f.phone.addEventListener('input', ready); ready();
+    box.querySelector('[data-pw]').onclick = () => { state.authTab = 'login'; state.byPassword = true; toAccount('#/profile', back); };
     f.onsubmit = async (e) => {
       e.preventDefault(); phone = f.phone.value.trim();
       if (phone.replace(/\D/g, '').length < 9) return toast('Введите номер полностью: 9 цифр');
       const btn = f.querySelector('.btn'); btn.disabled = true;
-      try { stepCode(await api('/api/auth/code', { method: 'POST', body: { phone } })); } catch (err) { toast(err.message); btn.disabled = false; }
+      try {
+        const { next } = await api('/api/auth/check', { method: 'POST', body: { phone } });
+        if (next === 'password') stepPassword(); else if (next === 'register') stepRegister();
+        else stepCode(await api('/api/auth/code', { method: 'POST', body: { phone } }));
+      } catch (err) { toast(err.message); btn.disabled = false; }
     };
   };
   const stepCode = (r) => {
@@ -681,6 +694,41 @@ function smsBox(box, done, { lead = '', title = 'Вход', onPassword } = {}) {
     };
     f.code.oninput = () => { if (/^\d{4}$/.test(f.code.value)) f.requestSubmit(); };
   };
+  const full = () => '+996 ' + phone;
+  const whose = () => `<p class="muted" style="margin:0"><b class="notr" style="white-space:nowrap">${esc(full())}</b> · <button type="button" class="linkb" data-back>Изменить номер</button></p>
+    <input class="forpw" type="text" autocomplete="username" value="${esc(full())}" readonly tabindex="-1" aria-hidden="true">`; // чтобы браузер сохранил пароль вместе с номером
+  // Отправка шага с паролем: вошли — продолжаем то, что человек делал
+  const enter = (f, url, body) => async (e) => {
+    e.preventDefault(); const b = body(); if (!b) return;
+    const btn = f.querySelector('.btn'); btn.disabled = true;
+    try { const res = await api(url, { method: 'POST', body: { phone: full(), ...b } }); localStorage.setItem('token', res.token); await loadMe(); done(res); } catch (err) { toast(err.message); btn.disabled = false; }
+  };
+  const stepPassword = () => {
+    box.innerHTML = `<form novalidate><h2 style="margin-top:0">Введите пароль</h2>${whose()}
+      <label>Пароль</label>${pwField('password', 'Ваш пароль', 'current-password')}
+      <button type="button" class="linkb" data-forgot>Забыли пароль?</button>
+      <button class="btn" style="margin-top:8px">Войти</button></form>`;
+    const f = box.querySelector('form'); bindEyes(); f.password.focus({ preventScroll: true });
+    box.querySelector('[data-back]').onclick = stepPhone;
+    box.querySelector('[data-forgot]').onclick = () => { state.resetLogin = full(); toAccount('#/reset', back); };
+    f.onsubmit = enter(f, '/api/auth/login', () => f.password.value ? { password: f.password.value } : toast('Введите пароль'));
+  };
+  const stepRegister = () => {
+    box.innerHTML = `<form novalidate><h2 style="margin-top:0">Создайте профиль</h2>${whose()}
+      <label>Имя</label><input name="name" maxlength="60" autocomplete="name" placeholder="Как к вам обращаться">
+      <label>Email</label><input name="email" type="email" placeholder="you@mail.com" autocomplete="email"><div class="muted" style="font-size:13px;margin-top:4px">Сюда придёт код, если забудете пароль</div>
+      <label>Пароль</label>${pwField('password', 'Придумайте пароль', 'new-password')}<div class="hints"></div>
+      <button class="btn" style="margin-top:14px">Создать профиль</button></form>`;
+    const f = box.querySelector('form'); bindEyes(); bindPwHints(f); f.elements.name.focus({ preventScroll: true });
+    box.querySelector('[data-back]').onclick = stepPhone;
+    f.onsubmit = enter(f, '/api/auth/register', () => {
+      const name = f.elements.name.value.trim(), email = f.email.value.trim();
+      if (!name) return toast('Укажите имя');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return toast('Укажите email — на него придёт код, если забудете пароль');
+      const err = pwCheck(f); if (err) return toast(err);
+      return { name, email, password: f.password.value, agree: true }; // согласие — под кнопкой «Продолжить»
+    });
+  };
   const stepName = (res) => {
     box.innerHTML = `<form novalidate><h2 style="margin-top:0">Номер подтверждён ✅</h2><label>Как к вам обращаться?</label><input name="name" maxlength="60" autocomplete="name" placeholder="Ваше имя">
       <button class="btn" style="margin-top:14px">Продолжить</button></form>`;
@@ -694,16 +742,16 @@ function smsBox(box, done, { lead = '', title = 'Вход', onPassword } = {}) {
   stepPhone();
 }
 // Действие требует входа: спрашиваем номер прямо здесь и продолжаем. true — человек вошёл
-function ensureLogin(back, title, lead) {
+function ensureLogin(back, lead = 'Введите номер телефона. Если профиля ещё нет, создадим его за минуту.') {
   if (ME) return Promise.resolve(true);
-  if (!META.sms) { needLogin(back); return Promise.resolve(false); }
+  document.querySelectorAll('.modal.login').forEach((m) => m.remove());
   return new Promise((ok) => {
     const m = modal('<button type="button" class="x" aria-label="Закрыть">✕</button><div></div>');
     // Закрыли окно после кода, но до имени — человек уже вошёл
     new MutationObserver((_, o) => { if (!m.isConnected) { o.disconnect(); ok(!!ME); } }).observe(document.body, { childList: true });
     m.querySelector('.x').onclick = () => m.remove();
-    m.querySelector('.sheet').classList.add('login-sheet');
-    smsBox(m.querySelector('.sheet > div'), () => m.remove(), { title, lead, onPassword: () => { m.remove(); state.authTab = 'login'; state.byPassword = true; needLogin(back); } });
+    m.classList.add('login'); m.querySelector('.sheet').classList.add('login-sheet');
+    authBox(m.querySelector('.sheet > div'), () => m.remove(), { lead, back });
   });
 }
 // ---------- Редактирование своего объявления и заявки ----------
@@ -746,7 +794,7 @@ function bindHelper(form, getDeal, photos, changed = () => {}) {
   undo.onclick = () => { area.value = before; undo.hidden = true; changed(); };
 }
 async function pageEditListing(id) {
-  if (!ME) return needLogin('#/edit-listing/' + id);
+  if (!ME) return void needLogin('#/edit-listing/' + id, true);
   const l = await api('/api/listings/' + id);
   if (!l.stats) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Можно изменить только своё объявление</div>');
   let deal = l.deal;
@@ -775,7 +823,7 @@ async function pageEditListing(id) {
   };
 }
 async function pageEditRequest(id) {
-  if (!ME) return needLogin('#/edit-request/' + id);
+  if (!ME) return void needLogin('#/edit-request/' + id, true);
   const r = await api('/api/my/requests/' + id);
   if (r.status !== 'open') return ($app.innerHTML = '<div class="empty"><div>🔒</div>Закрытую заявку изменить нельзя</div>');
   const photos = [...(r.photos || [])];
@@ -1011,7 +1059,7 @@ async function pagePro() {
 
 // Оплата через Mbank QR + ввод кода оплаты от банка
 async function pagePay(id) {
-  if (!ME) return needLogin('#/pay/' + id);
+  if (!ME) return void needLogin('#/pay/' + id, true);
   const p = await api('/api/payments/' + id);
   const m = p.mbank;
   const vip = p.kind === 'vip';
@@ -1146,9 +1194,9 @@ function afterLogin(r) {
 }
 
 function pageAuth() {
-  if (META.sms && !state.byPassword) {
+  if (!state.byPassword) {
     $app.innerHTML = '<div class="narrow"><div class="box" id="smsb"></div><p class="muted center">Смотреть объявления, звонить и писать можно без входа</p></div>';
-    return smsBox(document.getElementById('smsb'), afterLogin, { title: 'Вход или регистрация', lead: 'Введите номер, мы пришлём SMS с кодом. Пароль не нужен.', onPassword: () => { state.byPassword = true; pageAuth(); } });
+    return authBox(document.getElementById('smsb'), afterLogin, { lead: META.sms ? 'Введите номер, мы пришлём SMS с кодом. Пароль не нужен.' : 'Введите номер телефона. Если профиля ещё нет, создадим его за минуту.' });
   }
   const t = META.sms ? 'login' : state.authTab; // с SMS новые аккаунты создаются по номеру
   $app.innerHTML = `<div class="narrow"><h1>${t === 'login' ? 'Вход' : 'Регистрация'}</h1>
@@ -1163,8 +1211,8 @@ function pageAuth() {
       ${t === 'login' ? '<a href="#/reset" class="forgot">Забыли пароль?</a>' : `<label class="check" style="margin-top:14px;align-items:flex-start"><input type="checkbox" name="agree" style="margin-top:2px">
         <span>Принимаю <a href="terms.html" target="_blank" style="color:var(--acc2)">правила площадки</a> и <a href="privacy.html" target="_blank" style="color:var(--acc2)">политику конфиденциальности</a>. Оскорбления, мошенничество и недопустимый контент запрещены.</span></label>`}
       <br><button class="btn">${t === 'login' ? 'Войти' : 'Создать аккаунт'}</button></form>
-    ${META.sms ? '<p class="center"><button type="button" class="linkb" id="bySms">← Войти по SMS</button></p>' : '<p class="muted center">Регистрация бесплатная</p>'}</div>`;
-  const bySms = document.getElementById('bySms'); if (bySms) bySms.onclick = () => { state.byPassword = false; pageAuth(); };
+    <p class="center"><button type="button" class="linkb" id="bySms">${META.sms ? '← Войти по SMS' : '← Войти по номеру'}</button></p></div>`;
+  document.getElementById('bySms').onclick = () => { state.byPassword = false; pageAuth(); };
   bindEyes();
   const f = document.getElementById('af');
   if (t === 'register') bindPwHints(f);
@@ -1184,7 +1232,7 @@ function pageAuth() {
 
 // Восстановление пароля: шаг 1 — телефон или email, шаг 2 — код из письма + новый пароль
 function pageReset() {
-  let login = '';
+  let login = state.resetLogin || ''; state.resetLogin = '';
   const step1 = () => {
     $app.innerHTML = `<div class="narrow"><h1>Восстановление пароля</h1>
       <form class="box" id="f1"><label style="margin-top:0">Телефон или email вашего аккаунта</label>
@@ -1412,6 +1460,7 @@ async function route() {
   const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
+  document.querySelectorAll('.modal.login').forEach((m) => m.remove());
   try {
     const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
     if (!parts[0]) await pageHome();

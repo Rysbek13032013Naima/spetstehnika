@@ -741,6 +741,17 @@ app.post('/api/auth/register', (req, res) => {
   db.users.push(u);
   res.json({ token: newSession(u), user: publicUser(u) });
 });
+// Окно входа: по номеру решаем, что показать дальше — код из SMS, пароль или создание профиля
+app.post('/api/auth/check', (req, res) => {
+  const phone = normPhone(req.body.phone);
+  if (phone.length < 12) return res.status(400).json({ error: 'Введите номер полностью: 9 цифр' });
+  const key = 'chk:' + req.ip, wait = waitMs(key, 100); if (wait) return tooMany(res, wait);
+  hit(key, 15 * 60e3);
+  const u = db.users.find((x) => x.phone === phone);
+  const sms = notify.smsReady() || !PROD;
+  if (sms) return res.json({ next: PROD && (isAdmin(u) || ADMIN_PHONES.includes(phone)) ? 'password' : 'code' });
+  res.json({ next: u ? 'password' : 'register' });
+});
 app.post('/api/auth/login', (req, res) => {
   const login = String(req.body.phone || '').trim();
   const u = login.includes('@') ? db.users.find((x) => x.email === normEmail(login)) : db.users.find((x) => x.phone === normPhone(login));
