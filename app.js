@@ -112,13 +112,8 @@ const WA_TEXT = {
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
 // Номер при вводе: код +996 ставим сами, ноль в начале убираем («0555…» → «+996 555…»), цифры делим по три.
-// login — поле «телефон или email»: код ставим, только если начали с нуля, а почту не трогаем
-const phoneMask = (value, old = '', login = false) => {
+const phoneMask = (value, old = '') => {
   let v = value;
-  if (login) {
-    if (/[^\d\s()+-]/.test(v)) return v.startsWith('+996 ') && old.startsWith('+996') ? '0' + v.slice(5).replace(/\s/g, '') : v;
-    if (!/^\s*[0+]/.test(v)) return v;
-  }
   if (v.includes('+')) v = v.slice(v.lastIndexOf('+'));
   let d = v.replace(/\D/g, '');
   if (v.startsWith('+')) {
@@ -131,6 +126,16 @@ const phoneMask = (value, old = '', login = false) => {
   if (!d) return value.length < old.length ? '+996' : '+996 ';
   return '+996 ' + d.slice(0, 9).replace(/(\d{3})(?=\d)/g, '$1 ');
 };
+// Поле «телефон или email»: начали с цифр — номер с +996, появилась буква или @ — почта.
+// raw — что человек набрал на самом деле: для почты вернём его без +996, вместе с нулём («0555aigul@mail.ru»)
+const loginMask = (value, old = '', raw = '') => {
+  const added = !!old && value.startsWith(old) ? value.slice(old.length) : null;
+  if (/[^\d\s()+-]/.test(value)) {
+    if (/^\+(9|99|996)?\s*$/.test(old) || old.startsWith('+996 ')) return { text: added !== null ? (raw + added).trim() : value.replace(/^\+996\s/, '').replace(/\s/g, ''), raw: '' };
+    return { text: value, raw: '' };
+  }
+  return { text: phoneMask(value, old), raw: added !== null ? raw + added : value.startsWith('+996') ? value.slice(4).replace(/\D/g, '') : value };
+};
 const isLogin = (el) => el.autocomplete === 'username' && el.type === 'text';
 const isPhone = (el) => el.matches?.('input[type=tel]') || (el.matches?.('input') && isLogin(el));
 document.addEventListener('input', (e) => {
@@ -138,7 +143,9 @@ document.addEventListener('input', (e) => {
   if (!isPhone(el)) return;
   const local = !!el.closest('.telf'), at = el.selectionStart ?? el.value.length, end = at >= el.value.length;
   const left = el.value.slice(0, at).replace(/\D/g, '').length, all = el.value.replace(/\D/g, '').length;
-  const next = local ? phoneMask('+996' + el.value.replace(/\D/g, '')).slice(5) : phoneMask(el.value, el.dataset.was || '', isLogin(el));
+  const login = isLogin(el) && loginMask(el.value, el.dataset.was, el.dataset.raw);
+  const next = local ? phoneMask('+996' + el.value.replace(/\D/g, '')).slice(5) : login ? login.text : phoneMask(el.value, el.dataset.was || '');
+  if (login) el.dataset.raw = login.raw;
   el.dataset.was = next;
   if (next === el.value) return;
   el.value = next;
@@ -150,9 +157,14 @@ document.addEventListener('input', (e) => {
 document.addEventListener('focusin', (e) => {
   const el = e.target;
   if (!isPhone(el) || el.closest('.telf') || el.readOnly) return;
-  if (!isLogin(el)) el.value = el.value ? phoneMask(el.value) : '+996 ';
-  el.dataset.was = el.value;
+  if (!el.value) el.value = '+996 ';
+  else if (!/[^\d\s()+-]/.test(el.value)) el.value = phoneMask(el.value);
+  el.dataset.was = el.value; el.dataset.raw = '';
+  setTimeout(() => caretEnd(el));
 });
+// Нажали в начало поля, где пока только код: курсор ставим после него
+const caretEnd = (el) => { if (isPhone(el) && el.value === '+996 ') try { el.setSelectionRange(5, 5); } catch { /* */ } };
+document.addEventListener('click', (e) => caretEnd(e.target));
 document.addEventListener('focusout', (e) => { const el = e.target; if (isPhone(el) && /^\+(9|99|996)?\s*$/.test(el.value)) el.value = el.dataset.was = ''; });
 // Черновики форм: текст не теряется при переходе на другую вкладку или закрытии сайта. Фото помним, пока сайт открыт
 const draft = {
