@@ -1112,7 +1112,7 @@ app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   if (db.requests.filter((x) => x.ownerId === req.user.id && x.createdAt > now() - DAY).length >= REQUESTS_PER_DAY) return res.status(429).json({ error: `За сутки можно подать до ${REQUESTS_PER_DAY} заявок. Попробуйте завтра` });
-  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
+  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true, status: 'open', offers: [], createdAt: now(),
     place: readPlace(b.place), photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   r.expiresAt = requestUntil(r.date, r.createdAt);
   db.requests.push(r); save();
@@ -1132,7 +1132,7 @@ app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   Object.assign(r, {
     category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0),
-    description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone,
+    description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true,
     place: readPlace(b.place), photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
   });
   // Правка не продлевает живую заявку, но срок не раньше дня работ; истёкшую снова показываем

@@ -113,8 +113,8 @@ const draft = {
   // extra — то, чего нет в полях формы (аренда или продажа, отмеченная техника)
   bind(k, form, extra = () => ({})) {
     const saved = this.get(k).fields || {};
-    for (const [n, v] of Object.entries(saved)) if (form.elements[n]) form.elements[n].value = v;
-    const save = () => this.set(k, { fields: Object.fromEntries([...form.elements].filter((x) => x.name).map((x) => [x.name, x.value])), ...extra() });
+    for (const [n, v] of Object.entries(saved)) if (form.elements[n]) form.elements[n][form.elements[n].type === 'checkbox' ? 'checked' : 'value'] = v;
+    const save = () => this.set(k, { fields: Object.fromEntries([...form.elements].filter((x) => x.name).map((x) => [x.name, x.type === 'checkbox' ? x.checked : x.value])), ...extra() });
     form.addEventListener('input', save); form.addEventListener('change', save);
     return save;
   },
@@ -366,11 +366,13 @@ async function pageRequests() {
   document.getElementById('rcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
   await reload();
 }
+// Есть ли WhatsApp, узнать по номеру нельзя, поэтому спрашиваем клиента
+const waField = (noWa) => `<label class="check" style="margin:14px 0 0"><input type="checkbox" name="wa" ${noWa ? '' : 'checked'}> На этом номере есть WhatsApp</label>`;
 function reqHtml(r) {
   const c = cat(r.category);
   let action = '';
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
-  else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
+  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, 'Здравствуйте! Пишу по вашей заявке на Spectehnika.kg: ' + c.name))}">WhatsApp</a>`}</div>` : ''}`;
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
@@ -427,6 +429,7 @@ async function pageNew(params) {
       <p class="hint">📸 Сфотографируйте грунт, мусор, место, где копать, или материал. Так исполнители заранее увидят объём работ и назовут точную цену.</p>
       <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
       ${ME ? `<label>Телефон</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">` : ''}
+      ${waField()}
       <br><button class="btn">Отправить заявку</button></form>`;
   }
   $app.innerHTML = html;
@@ -458,7 +461,7 @@ async function pageNew(params) {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])');
       if (!ME && !(await ensureLogin('#/new?t=request', 'Подтвердите номер', 'На него придут ответы владельцев техники. Пришлём SMS с кодом.'))) return;
       btn.disabled = true; btn.textContent = 'Отправляем…';
-      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone?.value, place: readPlace(f), photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
+      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone?.value, noWa: !f.wa.checked, place: readPlace(f), photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
@@ -687,13 +690,14 @@ async function pageEditRequest(id) {
     <label>Фото места работ (до ${META.requestPhotos})</label>
     <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
     <label>Телефон</label><input name="phone" type="tel" value="${esc(r.phone || ME.user.phone)}">
+    ${waField(r.noWa)}
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
   bindPlace(document.getElementById('rf'));
   document.getElementById('rf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, place: readPlace(f), photos } });
+      await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, noWa: !f.wa.checked, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/profile';
     } catch (err) { handleErr(err); }
   };
