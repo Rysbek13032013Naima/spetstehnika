@@ -111,6 +111,49 @@ const WA_TEXT = {
 };
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
+// Номер при вводе: код +996 ставим сами, ноль в начале убираем («0555…» → «+996 555…»), цифры делим по три.
+// login — поле «телефон или email»: код ставим, только если начали с нуля, а почту не трогаем
+const phoneMask = (value, old = '', login = false) => {
+  let v = value;
+  if (login) {
+    if (/[^\d\s()+-]/.test(v)) return v.startsWith('+996 ') && old.startsWith('+996') ? '0' + v.slice(5).replace(/\s/g, '') : v;
+    if (!/^\s*[0+]/.test(v)) return v;
+  }
+  if (v.includes('+')) v = v.slice(v.lastIndexOf('+'));
+  let d = v.replace(/\D/g, '');
+  if (v.startsWith('+')) {
+    if (!d.startsWith('996')) return '+' + d.slice(0, 15); // номер другой страны
+    d = d.slice(3);
+  } else if (!d) return '';
+  else if (d.length > 9 && !/^(0|996)/.test(d)) return '+' + d.slice(0, 15);
+  d = d.replace(/^0+/, '');
+  if (d.length > 9 && d.startsWith('996')) d = d.slice(3).replace(/^0+/, '');
+  if (!d) return value.length < old.length ? '+996' : '+996 ';
+  return '+996 ' + d.slice(0, 9).replace(/(\d{3})(?=\d)/g, '$1 ');
+};
+const isLogin = (el) => el.autocomplete === 'username' && el.type === 'text';
+const isPhone = (el) => el.matches?.('input[type=tel]') || (el.matches?.('input') && isLogin(el));
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (!isPhone(el)) return;
+  const local = !!el.closest('.telf'), at = el.selectionStart ?? el.value.length, end = at >= el.value.length;
+  const left = el.value.slice(0, at).replace(/\D/g, '').length, all = el.value.replace(/\D/g, '').length;
+  const next = local ? phoneMask('+996' + el.value.replace(/\D/g, '')).slice(5) : phoneMask(el.value, el.dataset.was || '', isLogin(el));
+  el.dataset.was = next;
+  if (next === el.value) return;
+  el.value = next;
+  // Правка в середине номера: курсор остаётся у той же цифры
+  let pos = next.length;
+  if (!end) for (let rest = all - left; pos > 0 && rest > 0;) if (/\d/.test(next[--pos])) rest--;
+  try { el.setSelectionRange(pos, pos); } catch { /* */ }
+}, true);
+document.addEventListener('focusin', (e) => {
+  const el = e.target;
+  if (!isPhone(el) || el.closest('.telf') || el.readOnly) return;
+  if (!isLogin(el)) el.value = el.value ? phoneMask(el.value) : '+996 ';
+  el.dataset.was = el.value;
+});
+document.addEventListener('focusout', (e) => { const el = e.target; if (isPhone(el) && /^\+(9|99|996)?\s*$/.test(el.value)) el.value = el.dataset.was = ''; });
 // Черновики форм: текст не теряется при переходе на другую вкладку или закрытии сайта. Фото помним, пока сайт открыт
 const draft = {
   photos: {},

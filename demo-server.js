@@ -159,7 +159,7 @@ const PORT = process.env.PORT || 3000;
 const PROD = process.env.NODE_ENV === 'production' || !!(process.env.STORAGE_DIR || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER);
 
 // ---------- Настройки (через переменные окружения) ----------
-const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
+const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s === '996') return ''; if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
 // На сервере (production) демо-аккаунт не может быть админом — только ваш номер
 const ADMIN_PHONES = (process.env.ADMIN_PHONES || (PROD ? '+996709695228' : '+996709695228,+996000000001')).split(',').map(normPhone);
 // Mbank: положите QR вашего Mbank Бизнес в public/mbank-qr.png
