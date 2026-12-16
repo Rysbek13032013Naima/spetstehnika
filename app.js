@@ -528,7 +528,8 @@ async function pageNew(params) {
       <div class="row"><div><label>Какая техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       ${placeField(null, ...PLACE_REQUEST)}
       <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
-      <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
+      ${whenField()}
+      <label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно">
       <label>Фото места работ (до ${META.requestPhotos})</label>
       <p class="hint">📸 Сфотографируйте грунт, мусор, место, где копать, или материал. Так исполнители заранее увидят объём работ и назовут точную цену.</p>
       <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
@@ -560,7 +561,8 @@ async function pageNew(params) {
   } else {
     const photos = (draft.photos.request ||= []);
     bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
-    bindPlace(document.getElementById('rf'), true, draft.bind('request', document.getElementById('rf')));
+    const saveDraft = draft.bind('request', document.getElementById('rf'));
+    bindPlace(document.getElementById('rf'), true, saveDraft); bindWhen(document.getElementById('rf'), saveDraft);
     document.getElementById('rf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])');
       if (!ME && !(await ensureLogin('#/new?t=request', 'Заявка готова. Введите номер телефона, на него придут ответы владельцев техники.'))) return;
@@ -569,6 +571,49 @@ async function pageNew(params) {
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
+}
+// ---------- Когда: календарь и время телефона. На сервер уходит понятный текст: «чт, 17 декабря, 09:00» ----------
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'], WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const two = (n) => String(n).padStart(2, '0');
+const toLocal = (d) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}T${two(d.getHours())}:${two(d.getMinutes())}`;
+const whenText = (d) => `${WEEKDAYS[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}, ${two(d.getHours())}:${two(d.getMinutes())}`;
+const WHEN_QUICK = [['Как можно скорее', '⚡ Как можно скорее'], ['По договорённости', 'По договорённости']];
+const whenField = (value) => `<label>Когда</label><input type="hidden" name="date" value="${esc(value || '')}">
+  <div class="when"><span class="whent"></span><input type="datetime-local" aria-label="Выберите дату и время"><button type="button" class="whenx" aria-label="Очистить" hidden>✕</button></div>
+  <div class="pick" style="margin-top:8px">${WHEN_QUICK.map(([v, n]) => `<button type="button" class="chip" data-when="${v}">${n}</button>`).join('')}</div>`;
+// Дата из готового текста, чтобы календарь открылся на ней
+function whenDate(text) {
+  const m = /(\d+) ([а-я]+), (\d\d?):(\d\d)$/.exec(text), month = m ? MONTHS.indexOf(m[2]) : -1;
+  if (month < 0) return null;
+  const n = new Date(), d = new Date(n.getFullYear(), month, +m[1], +m[3], +m[4]);
+  if (d < n - 60 * 864e5) d.setFullYear(d.getFullYear() + 1);
+  return d;
+}
+function bindWhen(form, changed = () => {}) {
+  const box = form.querySelector('.when'), inp = box.querySelector('input'), text = box.querySelector('.whent'), x = box.querySelector('.whenx');
+  const chips = form.querySelectorAll('[data-when]');
+  const show = () => {
+    const v = form.date.value;
+    text.textContent = v || 'Выберите дату и время'; box.classList.toggle('empty', !v); x.hidden = !v;
+    chips.forEach((c) => c.classList.toggle('on', c.dataset.when === v));
+  };
+  const set = (v) => { form.date.value = v; show(); changed(); };
+  const start = whenDate(form.date.value);
+  if (start) inp.value = toLocal(start);
+  inp.onclick = () => {
+    const n = new Date(); inp.min = toLocal(new Date(n.getFullYear(), n.getMonth(), n.getDate()));
+    // Пусто — предлагаем завтра в 9:00, остаётся поправить
+    if (!inp.value) { inp.value = toLocal(new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 9)); set(whenText(new Date(inp.value))); }
+    try { inp.showPicker(); } catch { /* телефон открывает календарь сам */ }
+  };
+  inp.oninput = () => { if (inp.value) set(whenText(new Date(inp.value))); };
+  inp.onchange = () => {
+    if (!inp.value || new Date(inp.value) >= new Date(new Date().toDateString())) return;
+    inp.value = ''; set(''); toast('Эта дата уже прошла. Выберите другую');
+  };
+  x.onclick = () => { inp.value = ''; set(''); };
+  chips.forEach((c) => c.onclick = () => { inp.value = ''; set(form.date.value === c.dataset.when ? '' : c.dataset.when); });
+  show();
 }
 // ---------- Место: определить, поправить адрес, поставить точку ----------
 const mapUrl = (p, extra = '') => `map.html?lat=${p.lat}&lng=${p.lng}${p.approx ? '&approx=1' : ''}${extra}`;
@@ -831,14 +876,15 @@ async function pageEditRequest(id) {
     <div class="row"><div><label>Какая техника *</label>${catSelect('name="category"', r.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
     ${placeField(r.place, ...PLACE_REQUEST)}
     <label>Что нужно сделать *</label><textarea name="description" required>${esc(r.description)}</textarea>
-    <div class="row"><div><label>Когда</label><input name="date" value="${esc(r.date || '')}" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${r.budget || ''}" placeholder="Необязательно"></div></div>
+    ${whenField(r.date)}
+    <label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${r.budget || ''}" placeholder="Необязательно">
     <label>Фото места работ (до ${META.requestPhotos})</label>
     <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
     <label>Телефон</label><input name="phone" type="tel" value="${esc(r.phone || ME.user.phone)}">
     ${waField(r.noWa)}
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
-  bindPlace(document.getElementById('rf'));
+  bindPlace(document.getElementById('rf')); bindWhen(document.getElementById('rf'));
   document.getElementById('rf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
