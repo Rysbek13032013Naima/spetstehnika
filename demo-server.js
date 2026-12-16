@@ -1,3 +1,4 @@
+window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Автоцистерна\":\"Автоцистерна\",\"Бензовоз\":\"Бензин ташуучу\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч (ямобур)\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
 // Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
 // Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
 (function () {
@@ -47,9 +48,9 @@
   const base = (p) => p.split('/').pop();
   const saveUploads = () => { try { LS.setItem(UPLOADS_KEY, JSON.stringify(uploads)); } catch { /* память браузера заполнена */ } };
   const fs = {
-    existsSync: (p) => p.endsWith('/mbank-qr.png') || LS.getItem(KEY + p) !== null || !!uploads[base(p)],
+    existsSync: (p) => p.endsWith('/mbank-qr.png') || p.endsWith('/ky.json') || LS.getItem(KEY + p) !== null || !!uploads[base(p)],
     mkdirSync: () => {},
-    readFileSync: (p) => uploads[base(p)] ? { toString: () => uploads[base(p)].split(',')[1] } : LS.getItem(KEY + p),
+    readFileSync: (p) => p.endsWith('/ky.json') ? window.__demoKy : uploads[base(p)] ? { toString: () => uploads[base(p)].split(',')[1] } : LS.getItem(KEY + p),
     rmSync: (p) => { delete uploads[base(p)]; saveUploads(); },
     writeFileSync: (p, data) => {
       if (data && data.enc === 'base64') {
@@ -212,6 +213,9 @@ const CATEGORIES = [
   { id: 'generator', name: 'Генератор', icon: '🔌' },
   { id: 'other', name: 'Другое', icon: '⚙️' },
 ];
+// Кыргызские названия для поиска («жүк тиегич» = «погрузчик»)
+const KY_FILE = path.join(PUBLIC, 'i18n', 'ky.json');
+const KY_DICT = fs.existsSync(KY_FILE) ? JSON.parse(fs.readFileSync(KY_FILE, 'utf8')).dict : {};
 const CITIES = ['Бишкек', 'Ош', 'Джалал-Абад', 'Каракол', 'Токмок', 'Кара-Балта', 'Нарын', 'Талас', 'Баткен', 'Чолпон-Ата'];
 const PLANS = [
   { id: 'pro1', name: 'PRO на 1 месяц', months: 1, price: 990 },
@@ -622,16 +626,63 @@ app.delete('/api/reviews/:id', requireAuth, (req, res) => {
 });
 
 // --- Объявления
+// ---------- Поиск: понимает окончания («экскаваторы»), кыргызские слова и опечатки («эксковатор») ----------
+const searchWords = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/ү/g, 'у').replace(/ө/g, 'о').replace(/ң/g, 'н').split(/[^a-zа-я0-9]+/).filter(Boolean);
+const STOP_WORDS = new Set(['в', 'на', 'с', 'и', 'для', 'из', 'по', 'от', 'до', 'за', 'керек', 'жана']);
+const RU_END = /(ами|ями|ого|ому|ыми|ими|ов|ев|ей|ам|ям|ах|ях|ом|ем|ой|ый|ий|ая|яя|ое|ее|ые|ие|ую|а|я|ы|и|у|ю|е|о|ь|й)$/;
+const KY_END = /(лар|лер|лор|дар|дер|дор|тар|тер|тор)(ды|ди|ду|га|ге|го|ы|и|у)?$/;
+const cut = (w, re) => { const s = w.replace(re, ''); return s.length >= 4 ? s : w; };
+// Число правок между словами (пропуск, лишняя, чужая или переставленная буква)
+function typos(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+function similar(q, w) {
+  const a = cut(q, RU_END), b = cut(w, RU_END);
+  return a.length >= 5 && b.length >= 4 && a[0] === b[0] && Math.abs(a.length - b.length) <= 2 && typos(a, b) <= (a.length >= 8 ? 2 : 1);
+}
+// Сначала ищем точно, и только если ничего нет — смягчаем: сперва кыргызские окончания, потом опечатки
+function searchListings(list, q) {
+  let words = searchWords(q);
+  const main = words.filter((w) => !STOP_WORDS.has(w));
+  if (main.length) words = main;
+  if (!words.length) return list;
+  const docs = list.map((l) => {
+    const name = (CATEGORIES.find((c) => c.id === l.category) || {}).name || '';
+    return { l, w: [...new Set(searchWords([l.title, l.description, name, KY_DICT[name], l.city, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+  });
+  const has = (q1, w) => w.includes(q1) || w.includes(cut(q1, RU_END));
+  // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
+  const known = new Set(CATEGORIES.flatMap((c) => searchWords(c.name + ' ' + (KY_DICT[c.name] || ''))).map((w) => cut(w, RU_END)));
+  const exact = (q1) => known.has(cut(q1, RU_END));
+  const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && w.includes(cut(q1, KY_END)));
+  for (const test of [has, hasKy, (q1, w) => hasKy(q1, w) || (!exact(q1) && similar(q1, w))]) {
+    const found = docs.filter((d) => words.every((q1) => d.w.some((w) => test(q1, w))));
+    if (found.length) return found.map((d) => d.l);
+  }
+  return [];
+}
+// Сортировка по цене сравнивает сравнимое: аренда по единицам (час, смена, день…), продажа отдельно, «договорная» в конце
+const PRICE_UNITS = ['час', 'смена', 'день', 'рейс', 'м³', 'тонна'];
+function byPrice(dir) {
+  const group = (l) => (l.deal === 'sale' ? (dir > 0 ? 99 : -1) : (PRICE_UNITS.indexOf(l.priceUnit) + 1 || 50));
+  return (a, b) => (!a.price - !b.price) || (group(a) - group(b)) || dir * (a.price - b.price) || (b.ownerPro - a.ownerPro);
+}
 app.get('/api/listings', (req, res) => {
   const { q, category, city, deal } = req.query;
   const sort = req.query.sort || 'new';
-  const qq = String(q || '').toLowerCase().trim();
   const vis = visibleFor(req.user);
-  let list = db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
-    (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal) &&
-    (!qq || (l.title + ' ' + l.description + ' ' + (CATEGORIES.find((c) => c.id === l.category) || {}).name).toLowerCase().includes(qq))).map((l) => listingView(l));
-  list.sort((a, b) => (b.top - a.top) || (b.ownerPro - a.ownerPro) || // сначала ТОП, затем PRO
-    (sort === 'cheap' ? a.price - b.price : sort === 'expensive' ? b.price - a.price : sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt));
+  const list = searchListings(db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
+    (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal)), q).map((l) => listingView(l));
+  // ТОП всегда первый. PRO выше остальных, кроме сортировки по цене: там порядок решает только цена
+  const order = sort === 'cheap' ? byPrice(1) : sort === 'expensive' ? byPrice(-1)
+    : (a, b) => (b.ownerPro - a.ownerPro) || (sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt);
+  list.sort((a, b) => (b.top - a.top) || order(a, b));
   res.json(list.slice(0, 200));
 });
 app.get('/api/listings/:id', (req, res) => {
@@ -710,11 +761,45 @@ app.delete('/api/listings/:id', requireAuth, (req, res) => {
 });
 
 // --- Заявки клиентов (как inDriver)
+// ---------- Срок заявки и точная дата ----------
+const REQUEST_DAYS = 14; // сколько дней заявка видна исполнителям
+const DAY = 864e5, KG_TIME = 6 * 36e5; // Бишкек: UTC+6, без перехода на летнее время
+const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const WEEKDAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+const DATE_RE = new RegExp('(\\d{1,2})[\\s-]+(' + MONTHS.join('|') + ')', 'i');
+// «Завтра, 09:00» через день станет неправдой, поэтому храним «чт, 17 декабря, 09:00»
+function exactDate(text, from) {
+  text = String(text || '').trim().slice(0, 40);
+  if (DATE_RE.test(text)) return text;
+  return text.replace(/(^|[^а-яёңөү])(сегодня|послезавтра|завтра|бүгүн|бүрсүгүнү|эртең)(?![а-яёңөү])/i, (_, pre, w) => {
+    const plus = { сегодня: 0, бүгүн: 0, завтра: 1, эртең: 1 }[w.toLowerCase()] ?? 2;
+    const d = new Date(from + KG_TIME + plus * DAY);
+    return pre + WEEKDAYS[d.getUTCDay()] + ', ' + d.getUTCDate() + ' ' + MONTHS[d.getUTCMonth()];
+  });
+}
+// Конец дня работ по Бишкеку или 0, если точной даты нет
+function workDayEnd(text, from) {
+  const m = DATE_RE.exec(text || '');
+  if (!m) return 0;
+  const base = new Date(from + KG_TIME), month = MONTHS.indexOf(m[2].toLowerCase());
+  const end = (y) => Date.UTC(y, month, +m[1] + 1) - KG_TIME;
+  const t = end(base.getUTCFullYear());
+  return t < from - 60 * DAY ? end(base.getUTCFullYear() + 1) : t;
+}
+const requestUntil = (text, from) => Math.max(from + REQUEST_DAYS * DAY, workDayEnd(text, from));
+const visibleUntil = (r) => Math.max(r.expiresAt || 0, r.vipUntil || 0); // оплаченный VIP досматриваем до конца
+const isOpen = (r) => r.status === 'open' && visibleUntil(r) > now();
+// Старые заявки: точная дата и срок от дня создания
+db.requests.filter((r) => !r.expiresAt).forEach((r) => {
+  const from = r.updatedAt || r.createdAt;
+  r.date = exactDate(r.date, from); r.expiresAt = requestUntil(r.date, from);
+  save();
+});
 function requestView(r, viewer) {
   const mine = viewer && r.ownerId === viewer.id;
   const owner = db.users.find((u) => u.id === r.ownerId);
   return {
-    ...r, ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(),
+    ...r, visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(),
     offersCount: r.offers.length,
     myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
     offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
@@ -724,15 +809,16 @@ function requestView(r, viewer) {
 app.get('/api/requests', (req, res) => {
   const { category, city } = req.query;
   const vis = visibleFor(req.user);
-  res.json(db.requests.filter((r) => r.status === 'open' && vis(r.ownerId) && (!category || r.category === category) && (!city || r.city === city))
+  res.json(db.requests.filter((r) => isOpen(r) && vis(r.ownerId) && (!category || r.category === category) && (!city || r.city === city))
     .sort((a, b) => ((b.vipUntil > now()) - (a.vipUntil > now())) || b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
 });
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
-  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
+  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
     photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
+  r.expiresAt = requestUntil(r.date, r.createdAt);
   db.requests.push(r); save();
   res.json(requestView(r, req.user));
 });
@@ -749,15 +835,17 @@ app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   Object.assign(r, {
-    category: b.category, city: b.city, date: String(b.date || '').slice(0, 40), budget: Math.max(0, Number(b.budget) || 0),
+    category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0),
     description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone,
     photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
   });
+  // Правка не продлевает живую заявку, но срок не раньше дня работ; истёкшую снова показываем
+  r.expiresAt = isOpen(r) ? Math.max(r.expiresAt, workDayEnd(r.date, now())) : requestUntil(r.date, now());
   save();
   res.json(requestView(r, req.user));
 });
 app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
-  const r = db.requests.find((x) => x.id === req.params.id && x.status === 'open');
+  const r = db.requests.find((x) => x.id === req.params.id && isOpen(x));
   if (!r) return res.status(404).json({ error: 'Заявка закрыта или не найдена' });
   if (r.ownerId === req.user.id) return res.status(400).json({ error: 'Нельзя откликнуться на свою заявку' });
   if (r.offers.some((o) => o.userId === req.user.id)) return res.status(400).json({ error: 'Вы уже откликнулись' });
@@ -766,6 +854,15 @@ app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
   if (used >= limits(req.user).offersPerDay) return res.status(402).json({ error: `Бесплатно — ${FREE_LIMITS.offersPerDay} отклика в день. С PRO отклики без ограничений.`, needPro: true });
   r.offers.push({ id: id(), userId: req.user.id, price: Math.max(0, Number(req.body.price) || 0), comment: String(req.body.comment || '').slice(0, 500), createdAt: now() });
   save();
+  res.json(requestView(r, req.user));
+});
+// Продлить свою заявку ещё на 14 дней. Прошедшую дату убираем, чтобы не вводить исполнителей в заблуждение
+app.post('/api/requests/:id/renew', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id && x.status === 'open');
+  if (!r) return res.status(404).json({ error: 'Заявка закрыта или не найдена' });
+  const end = workDayEnd(r.date, r.updatedAt || r.createdAt);
+  if (end && end < now()) r.date = '';
+  r.expiresAt = requestUntil(r.date, now()); save();
   res.json(requestView(r, req.user));
 });
 app.post('/api/requests/:id/close', requireAuth, (req, res) => {

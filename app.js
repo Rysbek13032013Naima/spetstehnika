@@ -39,6 +39,22 @@ function handleErr(e) {
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
+// Черновики форм: текст не теряется при переходе на другую вкладку или закрытии сайта. Фото помним, пока сайт открыт
+const draft = {
+  photos: {},
+  get(k) { try { return JSON.parse(localStorage.getItem('draft:' + k)) || {}; } catch { return {}; } },
+  set(k, v) { try { localStorage.setItem('draft:' + k, JSON.stringify(v)); } catch { /* память браузера заполнена */ } },
+  clear(k) { localStorage.removeItem('draft:' + k); delete this.photos[k]; },
+  clearAll() { ['listing', 'request', 'driver'].forEach((k) => this.clear(k)); },
+  // extra — то, чего нет в полях формы (аренда или продажа, отмеченная техника)
+  bind(k, form, extra = () => ({})) {
+    const saved = this.get(k).fields || {};
+    for (const [n, v] of Object.entries(saved)) if (form.elements[n]) form.elements[n].value = v;
+    const save = () => this.set(k, { fields: Object.fromEntries([...form.elements].filter((x) => x.name).map((x) => [x.name, x.value])), ...extra() });
+    form.addEventListener('input', save); form.addEventListener('change', save);
+    return save;
+  },
+};
 const needLogin = (back) => { toast('Сначала войдите или зарегистрируйтесь'); sessionStorage.setItem('back', back); location.hash = '#/profile'; };
 // Фото: миниатюры, просмотр на весь экран, выбор файлов
 const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
@@ -187,8 +203,10 @@ async function pageHome() {
   document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = document.getElementById('q').value; reload(); };
   document.querySelectorAll('.cat').forEach((ch) => ch.onclick = () => { state.category = ch.dataset.c; document.querySelectorAll('.cat').forEach((x) => x.classList.toggle('on', x === ch)); reload(); });
   ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
+  const box = document.querySelector('.cats'), on = box.querySelector('.cat.on');
+  if (state.category && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
   renderInstall();
-  reload();
+  await reload();
 }
 
 async function pageListing(id) {
@@ -278,7 +296,7 @@ async function pageRequests() {
   };
   document.getElementById('rc').onchange = (e) => { state.category = e.target.value; reload(); };
   document.getElementById('rcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
-  reload();
+  await reload();
 }
 function reqHtml(r) {
   const c = cat(r.category);
@@ -302,8 +320,8 @@ function bindOffers(reload) {
 }
 
 async function pageNew(params) {
-  if (!ME) return needLogin('#/new');
   if (params.get('t')) state.newTab = ['request', 'driver'].includes(params.get('t')) ? params.get('t') : 'listing';
+  if (!ME) return needLogin('#/new');
   const t = state.newTab;
   const city = state.city || META.cities[0];
   let html = `<h1>Подать</h1><div class="seg seg3"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">Есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Нужна техника</button><button data-t="driver" class="${t === 'driver' ? 'on' : ''}">Я водитель</button></div>`;
@@ -314,7 +332,7 @@ async function pageNew(params) {
     html += `<form id="lf" class="box">
       <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
-      <div class="row"><div><label>Техника *</label><select name="category">${opts(META.categories, '')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <div class="row"><div><label>Техника *</label><select name="category" required>${opts(META.categories, '', 'Выберите')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>
@@ -326,7 +344,7 @@ async function pageNew(params) {
   } else {
     html += `<form id="rf" class="box">
       <p class="muted" style="margin-top:0">Опишите задачу и предложите цену — владельцы техники откликнутся, вы выберете лучшее предложение.</p>
-      <div class="row"><div><label>Какая техника *</label><select name="category">${opts(META.categories, '')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <div class="row"><div><label>Какая техника *</label><select name="category" required>${opts(META.categories, '', 'Выберите')}</select></div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
       <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
       <label>Фото места работ (до ${META.requestPhotos})</label>
@@ -336,31 +354,31 @@ async function pageNew(params) {
       <br><button class="btn">Отправить заявку</button></form>`;
   }
   $app.innerHTML = html;
-  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(null, '', '#/new'); pageNew(new URLSearchParams()); });
+  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(history.state, '', '#/new'); pageNew(new URLSearchParams()); });
 
   if (t === 'listing') {
-    let deal = 'rent', photos = [];
-    document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
-    document.getElementById('pf').onchange = async (e) => {
-      for (const f of [...e.target.files]) { if (photos.length >= ME.limits.photos) { toast(`Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)')); break; } photos.push(await resize(f)); }
-      document.querySelectorAll('#ph img').forEach((i) => i.remove());
-      document.getElementById('ph').insertAdjacentHTML('afterbegin', photos.map((p) => `<img src="${p}">`).join(''));
-      e.target.value = '';
-    };
+    let deal = draft.get('listing').deal === 'sale' ? 'sale' : 'rent';
+    const photos = (draft.photos.listing ||= []);
+    const setDeal = (d) => { deal = d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x.dataset.d === d)); document.getElementById('unitw').style.display = d === 'sale' ? 'none' : ''; };
+    const saveDraft = draft.bind('listing', document.getElementById('lf'), () => ({ deal }));
+    document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { setDeal(b.dataset.d); saveDraft(); });
+    setDeal(deal);
+    bindPhotoPicker('ph', 'pf', photos, ME.limits.photos, `Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)'));
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
       try {
         const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
-        toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
+        draft.clear('listing'); toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
         setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
     };
   } else {
-    const photos = [];
+    const photos = (draft.photos.request ||= []);
     bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
+    draft.bind('request', document.getElementById('rf'));
     document.getElementById('rf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Отправляем…';
-      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
+      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
@@ -452,7 +470,7 @@ async function pageDrivers() {
   document.getElementById('dcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
   document.getElementById('dexp').onchange = (e) => { state.minExp = e.target.value; reload(); };
   document.getElementById('dver').onchange = (e) => { state.verified = e.target.checked; reload(); };
-  reload();
+  await reload();
 }
 
 async function pageDriver(id) {
@@ -493,7 +511,8 @@ async function pageDriver(id) {
 // Анкета водителя: стаж, опыт, права и техника — обязательны
 async function pageDriverForm(head, city) {
   const d = await api('/api/my/driver');
-  const sel = { categories: new Set(d?.categories || []), licenses: new Set(d?.licenses || []) };
+  const dr = draft.get('driver');
+  const sel = { categories: new Set(dr.categories || d?.categories || []), licenses: new Set(dr.licenses || d?.licenses || []) };
   const chips = (key, items) => `<div class="pick" data-key="${key}">${items.map((x) => { const v = x.id ?? x; return `<span class="chip ${sel[key].has(v) ? 'on' : ''}" data-v="${esc(v)}">${x.icon ? x.icon + ' ' : ''}${esc(x.name ?? x)}</span>`; }).join('')}</div>`;
   $app.innerHTML = head + `<form id="df" class="box">
     <div class="probar" style="margin-top:0"><span>📋 <b>Требования к анкете:</b> укажите стаж, опишите опыт, отметьте права и технику. Заказчики видят анкету и звонят вам напрямую — бесплатно.</span></div>
@@ -519,13 +538,15 @@ async function pageDriverForm(head, city) {
     <div class="row" id="docAdd"><select id="docType">${opts(META.docTypes, '', 'Какой документ?')}</select>
       <label class="btn sm ghost" style="flex:0 0 auto;margin:0">📎 Фото<input type="file" accept="image/*" hidden id="docFile"></label></div>
     <br><button class="btn">${d ? 'Сохранить анкету' : 'Опубликовать анкету'}</button></form>`;
-  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(null, '', '#/new'); pageNew(new URLSearchParams()); });
+  document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(history.state, '', '#/new'); pageNew(new URLSearchParams()); });
   document.querySelectorAll('.pick .chip').forEach((c) => c.onclick = () => {
     const set = sel[c.parentElement.dataset.key];
     set.has(c.dataset.v) ? set.delete(c.dataset.v) : set.add(c.dataset.v);
     c.classList.toggle('on');
+    saveDraft();
   });
   const f = document.getElementById('df');
+  const saveDraft = draft.bind('driver', f, () => ({ categories: [...sel.categories], licenses: [...sel.licenses] }));
   const hint = () => { const n = f.about.value.trim().length; document.getElementById('aboutHint').innerHTML = n >= 30 ? '<span class="ok">✓ Хорошо</span>' : `Ещё минимум ${30 - n} символов`; };
   f.about.oninput = hint; hint();
   const photo = d?.photo ? [d.photo] : [];
@@ -569,6 +590,7 @@ async function pageDriverForm(head, city) {
       const body = { name: f.name.value, city: f.city.value, categories: [...sel.categories], licenses: [...sel.licenses], experience: f.experience.value, about: f.about.value, schedule: f.schedule.value, salary: f.salary.value, salaryUnit: f.salaryUnit.value, phone: f.phone.value };
       if (photo[0] !== initial) body.photo = photo[0] || '';
       const r = await api('/api/my/driver', { method: 'POST', body });
+      draft.clear('driver');
       const sent = newDocs.length;
       while (newDocs.length) { await api('/api/my/driver/docs', { method: 'POST', body: { type: newDocs[0].type, image: newDocs[0].image } }); newDocs.shift(); }
       toast((d ? 'Анкета сохранена' : 'Анкета опубликована! Заказчики уже могут вам звонить') + (sent ? '. Документы отправлены на проверку' : ''), 4000);
@@ -704,13 +726,14 @@ async function pageProfile() {
       <button class="btn sm danger" id="drvDel">✕</button></div>`
       : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
-    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
+    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
       <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
-        <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
+        <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : r.expired ? '' : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
+      ${r.expired ? `<div class="probar"><span>Заявка скрыта из списка. Ещё актуально?</span><button class="btn sm" data-renew="${r.id}" style="margin-left:auto">Продлить</button></div>` : r.status === 'open' ? `<p class="muted" style="font-size:13px">Исполнители видят заявку до ${date(r.visibleUntil)}</p>` : ''}
       ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${shortTime(r.vipUntil)}</b></p>` : ''}
-      ${r.status === 'open' && !IOS_APP ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
+      ${r.status === 'open' && !r.expired && !IOS_APP ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
       ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
     <form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
@@ -726,16 +749,17 @@ async function pageProfile() {
     m.querySelector('#delCancel').onclick = () => m.remove();
     m.querySelector('#delf').onsubmit = async (e) => {
       e.preventDefault();
-      try { await api('/api/me', { method: 'DELETE', body: { password: e.target.password.value } }); m.remove(); localStorage.removeItem('token'); ME = null; toast('Аккаунт удалён'); location.hash = '#/'; }
+      try { await api('/api/me', { method: 'DELETE', body: { password: e.target.password.value } }); m.remove(); localStorage.removeItem('token'); draft.clearAll(); ME = null; toast('Аккаунт удалён'); location.hash = '#/'; }
       catch (err) { toast(err.message); }
     };
   };
-  document.getElementById('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); localStorage.removeItem('token'); ME = null; route(); };
+  document.getElementById('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); localStorage.removeItem('token'); draft.clearAll(); ME = null; route(); };
   document.getElementById('ef').onsubmit = async (e) => { e.preventDefault(); try { await api('/api/me', { method: 'POST', body: { email: e.target.email.value } }); await loadMe(); toast('Email сохранён'); } catch (err) { toast(err.message); } };
   const act = (sel, fn) => document.querySelectorAll(sel).forEach((b) => b.onclick = async () => { try { await fn(b); await loadMe(); pageProfile(); } catch (e) { handleErr(e); } });
   act('[data-toggle]', (b) => api(`/api/listings/${b.dataset.toggle}/toggle`, { method: 'POST' }));
   act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
   document.querySelectorAll('[data-vip]').forEach((b) => b.onclick = () => vipSheet(b.dataset.vip));
+  act('[data-renew]', async (b) => { const had = reqs.find((r) => r.id === b.dataset.renew)?.date, r = await api(`/api/requests/${b.dataset.renew}/renew`, { method: 'POST' }); toast(had && !r.date ? 'Заявка снова видна. Укажите новую дату работ' : 'Заявка снова видна исполнителям'); });
   act('[data-close]', (b) => api(`/api/requests/${b.dataset.close}/close`, { method: 'POST' }));
   act('#drvToggle', () => api('/api/my/driver/toggle', { method: 'POST' }));
   act('#drvDel', () => confirm('Удалить анкету водителя?') ? api('/api/my/driver', { method: 'DELETE' }) : Promise.resolve());
@@ -895,7 +919,18 @@ async function saveQr(url) {
 function pageNoPay() { $app.innerHTML = '<div class="empty"><div>⭐</div>Этот раздел недоступен в приложении для iPhone.<br><br><a class="btn sm" href="#/">На главную</a></div>'; }
 
 // ---------- Роутер ----------
+// Возврат «Назад» — на то же место страницы: позицию помним для каждого шага истории
+history.scrollRestoration = 'manual';
+const scrollPos = (() => { try { return JSON.parse(sessionStorage.getItem('scroll')) || {}; } catch { return {}; } })();
+let pageKey = null, routeNo = 0;
+window.addEventListener('scroll', () => { if (pageKey && !route.busy) scrollPos[pageKey] = Math.round(window.scrollY); }, { passive: true });
+window.addEventListener('pagehide', () => { try { sessionStorage.setItem('scroll', JSON.stringify(scrollPos)); } catch { /* память браузера заполнена */ } });
 async function route() {
+  const no = ++routeNo;
+  let key = history.state?.page;
+  const back = key && key !== pageKey ? scrollPos[key] : 0;
+  if (!key) { key = Date.now().toString(36) + no; history.replaceState({ page: key }, ''); }
+  pageKey = key; route.busy = true;
   const [p, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
@@ -907,7 +942,9 @@ async function route() {
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
-  } catch (e) { $app.innerHTML = `<div class="empty"><div>⚠️</div>${esc(e.message)}</div>`; }
+    if (no === routeNo && back) window.scrollTo(0, back);
+  } catch (e) { if (no === routeNo) $app.innerHTML = `<div class="empty"><div>⚠️</div>${esc(e.message)}</div>`; }
+  if (no === routeNo) route.busy = false;
 }
 window.addEventListener('hashchange', route);
 // Тил которгуч: орусча ↔ кыргызча
