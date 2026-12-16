@@ -131,7 +131,7 @@ window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",
     if (sessionStorage.getItem('demo-bar-closed')) return;
     const bar = document.createElement('div');
     bar.style.cssText = 'background:#111827;color:#fff;font:13px/1.4 system-ui,sans-serif;padding:8px 36px 8px 12px;position:relative;text-align:center';
-    bar.innerHTML = 'Демо-версия: данные сохраняются только в вашем браузере. Вход: <b>+996 555 123 456</b> / <b>demo123</b>' +
+    bar.innerHTML = 'Демо-версия: данные сохраняются только в вашем браузере. Вход: <b>+996 000 000 001</b> / <b>demo123</b>' +
       ' · <a href="#" id="demoReset" style="color:#fbbf24">сбросить демо</a>' +
       '<button aria-label="Закрыть" style="position:absolute;right:6px;top:4px;background:none;border:0;color:#fff;font-size:20px;cursor:pointer">×</button>';
     bar.querySelector('button').onclick = () => { sessionStorage.setItem('demo-bar-closed', '1'); bar.remove(); };
@@ -161,7 +161,7 @@ const PROD = process.env.NODE_ENV === 'production' || !!(process.env.STORAGE_DIR
 // ---------- Настройки (через переменные окружения) ----------
 const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
 // На сервере (production) демо-аккаунт не может быть админом — только ваш номер
-const ADMIN_PHONES = (process.env.ADMIN_PHONES || (PROD ? '+996709695228' : '+996709695228,+996555123456')).split(',').map(normPhone);
+const ADMIN_PHONES = (process.env.ADMIN_PHONES || (PROD ? '+996709695228' : '+996709695228,+996000000001')).split(',').map(normPhone);
 // Mbank: положите QR вашего Mbank Бизнес в public/mbank-qr.png
 const MBANK = {
   phone: process.env.MBANK_PHONE || '+996 709 695 228',
@@ -317,26 +317,31 @@ const newStats = () => Object.fromEntries(STAT_TYPES.map((t) => [t, []]));
 // Демо-документы: только названия, без файлов
 const demoDocs = (types) => types.map((type) => ({ id: id(), type, file: '', at: now() }));
 
+// Демо-аккаунты входят по номерам, которых не бывает: придуманный «похожий» номер принадлежал бы чужому человеку.
+// А «Позвонить» и WhatsApp в демо ведут на номер площадки
+const DEMO_CONTACT = '+996709695228';
+const OLD_DEMO_PHONES = { '+996555123456': '+996000000001', '+996700654321': '+996000000002', '+996777100200': '+996000000003', '+996555300400': '+996000000004', '+996700500600': '+996000000005' };
+
 // Демо: заявки клиентов с фото и анкеты водителей
 function addDemoRequestsAndDrivers(a, b) {
-  db.requests.push({ id: id(), ownerId: b.id, category: 'dump', city: 'Бишкек', date: 'В субботу, с утра', budget: 6000, description: 'Вывезти строительный мусор после ремонта: битый кирпич и плитка, примерно 2 самосвала. Нужна погрузка.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-waste.jpg'], createdAt: now() - 2 * 3600e3 });
-  db.requests.push({ id: id(), ownerId: b.id, category: 'loader', city: 'Бишкек', date: 'На этой неделе', budget: 4000, description: 'Убрать остатки старого фундамента (бетон, камни) и разровнять площадку под гараж.', phone: b.phone, status: 'open', offers: [], photos: ['/demo/req-rubble.jpg'], createdAt: now() - 5 * 3600e3 });
+  db.requests.push({ id: id(), ownerId: b.id, category: 'dump', city: 'Бишкек', date: 'В субботу, с утра', budget: 6000, description: 'Вывезти строительный мусор после ремонта: битый кирпич и плитка, примерно 2 самосвала. Нужна погрузка.', phone: DEMO_CONTACT, status: 'open', offers: [], photos: ['/demo/req-waste.jpg'], createdAt: now() - 2 * 3600e3 });
+  db.requests.push({ id: id(), ownerId: b.id, category: 'loader', city: 'Бишкек', date: 'На этой неделе', budget: 4000, description: 'Убрать остатки старого фундамента (бетон, камни) и разровнять площадку под гараж.', phone: DEMO_CONTACT, status: 'open', offers: [], photos: ['/demo/req-rubble.jpg'], createdAt: now() - 5 * 3600e3 });
   const drivers = [
-    { name: 'Нурлан (демо)', phone: '+996777100200', city: 'Бишкек', categories: ['excavator', 'loader'], licenses: ['B', 'C', 'Машинист экскаватора'], experience: 12, schedule: 'Полный день', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение машиниста экскаватора']), salary: 3500, salaryUnit: 'смена', about: 'Работал на JCB 3CX и Hyundai R210 в строительной компании 8 лет. Траншеи, котлованы, планировка, погрузка. Без аварий, есть рекомендации.' },
-    { name: 'Эрлан (демо)', phone: '+996555300400', city: 'Ош', categories: ['dump', 'mixer'], licenses: ['B', 'C', 'CE'], experience: 7, schedule: 'Посменно', salary: 45000, salaryUnit: 'месяц', about: 'Водитель самосвала Howo и Shacman, возил щебень и песок с карьера. Знаю дороги Оша и области. Готов к переработкам.' },
-    { name: 'Тимур (демо)', phone: '+996700500600', city: 'Каракол', categories: ['crane', 'manipulator'], licenses: ['C', 'Крановщик'], experience: 15, schedule: 'Вахта', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение крановщика']), salary: 5000, salaryUnit: 'смена', about: 'Крановщик автокрана 25 т (Ивановец, Клинцы). Монтаж ЖБИ, металлоконструкций. Есть удостоверение крановщика, работал на вахте в Кумторе.' },
+    { name: 'Нурлан (демо)', phone: '+996000000003', city: 'Бишкек', categories: ['excavator', 'loader'], licenses: ['B', 'C', 'Машинист экскаватора'], experience: 12, schedule: 'Полный день', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение машиниста экскаватора']), salary: 3500, salaryUnit: 'смена', about: 'Работал на JCB 3CX и Hyundai R210 в строительной компании 8 лет. Траншеи, котлованы, планировка, погрузка. Без аварий, есть рекомендации.' },
+    { name: 'Эрлан (демо)', phone: '+996000000004', city: 'Ош', categories: ['dump', 'mixer'], licenses: ['B', 'C', 'CE'], experience: 7, schedule: 'Посменно', salary: 45000, salaryUnit: 'месяц', about: 'Водитель самосвала Howo и Shacman, возил щебень и песок с карьера. Знаю дороги Оша и области. Готов к переработкам.' },
+    { name: 'Тимур (демо)', phone: '+996000000005', city: 'Каракол', categories: ['crane', 'manipulator'], licenses: ['C', 'Крановщик'], experience: 15, schedule: 'Вахта', docsStatus: 'verified', docs: demoDocs(['Водительское удостоверение', 'Удостоверение крановщика']), salary: 5000, salaryUnit: 'смена', about: 'Крановщик автокрана 25 т (Ивановец, Клинцы). Монтаж ЖБИ, металлоконструкций. Есть удостоверение крановщика, работал на вахте в Кумторе.' },
   ];
   drivers.forEach((d, i) => {
     const u = { id: id(), name: d.name, phone: d.phone, email: '', password: hashPassword('demo123'), createdAt: now() - 30 * 864e5, proUntil: 0 };
     db.users.push(u);
-    db.drivers.push({ id: id(), ownerId: u.id, docs: [], docsStatus: 'none', ...d, photo: '', active: true, stats: newStats(), createdAt: now() - (i + 1) * 7200e3 });
+    db.drivers.push({ id: id(), ownerId: u.id, docs: [], docsStatus: 'none', ...d, phone: DEMO_CONTACT, photo: '', active: true, stats: newStats(), createdAt: now() - (i + 1) * 7200e3 });
   });
   db.reviews.push({ id: id(), targetId: db.users[db.users.length - 3].id, authorId: a.id, rating: 5, text: 'Демо-отзыв: аккуратно работает на экскаваторе, приехал вовремя.', createdAt: now() - 2 * 864e5 });
 }
 
 // Демо-объявления с фото (фото: Wikimedia Commons, авторы — public/demo/CREDITS.txt)
 function addDemoListings(a, b) {
-  const mk = (u, o) => db.listings.push({ id: id(), ownerId: u.id, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now() - Math.random() * 5 * 864e5, phone: u.phone, priceUnit: '', ...o, photos: o.photos.map((p) => '/demo/' + p) });
+  const mk = (u, o) => db.listings.push({ id: id(), ownerId: u.id, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now() - Math.random() * 5 * 864e5, phone: DEMO_CONTACT, priceUnit: '', ...o, photos: o.photos.map((p) => '/demo/' + p) });
   // Аренда
   mk(a, { title: 'Экскаватор-погрузчик JCB 3CX, опытный оператор', category: 'backhoe', city: 'Бишкек', deal: 'rent', price: 2500, priceUnit: 'час', photos: ['jcb-3cx.jpg'], description: 'Копка траншей, котлованов, планировка. Выезд в любое время.' });
   mk(a, { title: 'Автокран Liebherr, стрела 60 м', category: 'crane', city: 'Бишкек', deal: 'rent', price: 45000, priceUnit: 'смена', photos: ['crane-ltm.jpg'], description: 'Монтаж конструкций, погрузка, разгрузка. Работаем с допуском.' });
@@ -351,14 +356,21 @@ function addDemoListings(a, b) {
   mk(b, { title: 'Трактор Беларус 1522', category: 'tractor', city: 'Талас', deal: 'sale', price: 1900000, photos: ['belarus-1522.jpg'], description: 'Мощность 150 л.с., после капремонта двигателя.' });
 }
 
+// Обновление старой базы: убрать из демо номера, которые могут быть чьими-то
+if (!PROD && !db.demoContacts) {
+  for (const x of [...db.listings, ...db.requests, ...db.drivers]) if (OLD_DEMO_PHONES[x.phone]) x.phone = DEMO_CONTACT;
+  for (const u of db.users) u.phone = OLD_DEMO_PHONES[u.phone] || u.phone;
+  db.demoContacts = 1;
+  if (db.users.length) save();
+}
 // Демо-данные при первом запуске (на рабочем сайте не создаются)
 if (!db.users.length && !PROD) {
-  const demo = { id: id(), name: 'Азамат (демо)', phone: '+996555123456', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: now() + 30 * 864e5 };
-  const demo2 = { id: id(), name: 'Бакыт (демо)', phone: '+996700654321', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: 0 };
+  const demo = { id: id(), name: 'Азамат (демо)', phone: '+996000000001', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: now() + 30 * 864e5 };
+  const demo2 = { id: id(), name: 'Бакыт (демо)', phone: '+996000000002', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: 0 };
   db.users.push(demo, demo2);
   addDemoListings(demo, demo2);
   db.demoPhotos = 1;
-  db.requests.push({ id: id(), ownerId: demo2.id, category: 'excavator', city: 'Бишкек', date: 'Завтра, 09:00', budget: 15000, description: 'Нужно выкопать траншею 30 м под водопровод.', phone: demo2.phone, status: 'open', offers: [], photos: [], createdAt: now() - 3600e3 });
+  db.requests.push({ id: id(), ownerId: demo2.id, category: 'excavator', city: 'Бишкек', date: 'Завтра, 09:00', budget: 15000, description: 'Нужно выкопать траншею 30 м под водопровод.', phone: DEMO_CONTACT, status: 'open', offers: [], photos: [], createdAt: now() - 3600e3 });
   addDemoRequestsAndDrivers(demo, demo2);
   db.demoDrivers = 1;
   db.reviews.push({ id: id(), targetId: demo.id, authorId: demo2.id, rating: 5, text: 'Демо-отзыв: приехал вовремя, работу сделал быстро.', createdAt: now() - 864e5 });
@@ -366,7 +378,7 @@ if (!db.users.length && !PROD) {
 }
 // Обновление старой базы: заменить демо-объявления без фото на новые с фото
 if (!db.demoPhotos) {
-  const a = db.users.find((u) => u.phone === '+996555123456'), b = db.users.find((u) => u.phone === '+996700654321');
+  const a = db.users.find((u) => u.phone === '+996000000001'), b = db.users.find((u) => u.phone === '+996000000002');
   if (a && b) {
     db.listings = db.listings.filter((l) => !((l.ownerId === a.id || l.ownerId === b.id) && !l.photos.length));
     addDemoListings(a, b);
@@ -376,7 +388,7 @@ if (!db.demoPhotos) {
 }
 // Обновление старой базы: отметка «документы проверены» у демо-водителей
 if (!db.demoDocs) {
-  for (const [phone, types] of [['+996777100200', ['Водительское удостоверение', 'Удостоверение машиниста экскаватора']], ['+996700500600', ['Водительское удостоверение', 'Удостоверение крановщика']]]) {
+  for (const [phone, types] of [['+996000000003', ['Водительское удостоверение', 'Удостоверение машиниста экскаватора']], ['+996000000005', ['Водительское удостоверение', 'Удостоверение крановщика']]]) {
     const u = db.users.find((x) => x.phone === phone), d = u && db.drivers.find((x) => x.ownerId === u.id);
     if (d && !d.docs.length) Object.assign(d, { docs: demoDocs(types), docsStatus: 'verified' });
   }
@@ -384,7 +396,7 @@ if (!db.demoDocs) {
 }
 // Обновление старой базы: добавить демо-водителей и заявки с фото
 if (!db.demoDrivers) {
-  const a = db.users.find((u) => u.phone === '+996555123456'), b = db.users.find((u) => u.phone === '+996700654321');
+  const a = db.users.find((u) => u.phone === '+996000000001'), b = db.users.find((u) => u.phone === '+996000000002');
   if (a && b) addDemoRequestsAndDrivers(a, b);
   db.demoDrivers = 1;
   save();
@@ -393,7 +405,7 @@ if (!db.demoDrivers) {
 db.users.forEach((u) => (u.blocked ||= [])); // и для только что созданных демо-пользователей
 
 // Рабочий сайт: пароль демо-аккаунтов известен всем, поэтому закрываем их и прячем их объявления
-const DEMO_PHONES = ['+996555123456', '+996700654321', '+996777100200', '+996555300400', '+996700500600'];
+const DEMO_PHONES = Object.entries(OLD_DEMO_PHONES).flat();
 if (PROD) {
   for (const u of db.users.filter((x) => DEMO_PHONES.includes(x.phone) && x.name.endsWith('(демо)') && !x.banned)) {
     u.banned = true;
