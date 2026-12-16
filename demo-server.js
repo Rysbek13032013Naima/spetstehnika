@@ -183,7 +183,8 @@ fs.mkdirSync(PRIVATE, { recursive: true });
 fs.mkdirSync(THUMBS, { recursive: true });
 
 // ---------- Справочники ----------
-const CATEGORIES = [
+// Исходный список. Админ меняет его в разделе «Виды техники», правки лежат в базе (db.cats)
+const BASE_CATEGORIES = [
   { id: 'excavator', name: 'Экскаватор', icon: '🚜' },
   { id: 'mini_excavator', name: 'Мини-экскаватор', icon: '🚜' },
   { id: 'backhoe', name: 'Петушок (экскаватор-погрузчик)', icon: '🐓' },
@@ -252,6 +253,21 @@ if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE,
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
 db.requests.forEach((r) => (r.photos ||= []));
 db.reports ||= [];
+// Виды техники: исходный список + правки админа. order — порядок, edit[id] — { name, ky, image, hidden, custom }
+db.cats = { order: [], edit: {}, ...db.cats };
+let CATEGORIES = [];
+const kyName = (c) => c.ky || KY_DICT[c.name] || '';
+function buildCats() {
+  const own = Object.entries(db.cats.edit).filter(([, e]) => e.custom).map(([cid]) => ({ id: cid, name: '', icon: '⚙️', image: 'cat/other.svg', custom: true }));
+  const all = [...BASE_CATEGORIES.slice(0, -1), ...own, BASE_CATEGORIES.at(-1)].map((c) => {
+    const e = db.cats.edit[c.id] || {};
+    return { ...c, ...(e.name ? { name: e.name } : {}), ...(e.ky ? { ky: e.ky } : {}), ...(e.image ? { image: e.image } : {}), ...(e.hidden ? { hidden: true } : {}) };
+  });
+  const at = (c) => { const i = db.cats.order.indexOf(c.id); return i < 0 ? 1e3 : i; };
+  CATEGORIES = db.cats.order.length ? all.map((c, i) => ({ c, i })).sort((a, b) => at(a.c) - at(b.c) || a.i - b.i).map((x) => x.c) : all;
+}
+buildCats();
+const catOpen = (cid) => CATEGORIES.some((c) => c.id === cid && !c.hidden);
 db.users.forEach((u) => (u.blocked ||= []));
 db.drivers.forEach((d) => { d.docs ||= []; d.docsStatus ||= 'none'; });
 let saveTimer = null;
@@ -483,6 +499,12 @@ app.get('/thumb/:name', async (req, res) => {
 });
 // Сөздүктү мобилдик колдонмо (жана анын веб-версиясы) башка даректен окуйт
 app.use('/i18n', (req, res, next) => { res.set('Access-Control-Allow-Origin', '*'); next(); });
+// К словарю добавляем названия техники, которые админ задал сам
+app.get('/i18n/ky.json', (req, res) => {
+  const data = JSON.parse(fs.readFileSync(KY_FILE, 'utf8'));
+  for (const c of CATEGORIES) if (c.ky) { data.dict[c.name] = c.ky; data.dict[c.name.split(' (')[0]] = c.ky.split(' (')[0]; }
+  res.set('Cache-Control', 'no-cache').json(data);
+});
 // ---------- Страницы для соцсетей и поиска ----------
 // WhatsApp, Telegram и Google не видят адреса с решёткой, поэтому у объявления есть обычный адрес /listing/…
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -596,7 +618,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -884,11 +906,15 @@ const TASKS = [
 ];
 // Как слышится: «эксковатор» = «экскаватор», «грэйдер» = «грейдер»
 const sound = (w) => fromLatin(w).replace(/[ьъ]/g, '').replace(/э/g, 'е').replace(/о/g, 'а').replace(/[ый]/g, 'и').replace(/(.)\1+/g, '$1');
-const CAT_WORDS = CATEGORIES.filter((c) => c.id !== 'other').map((c) => {
-  const name = searchWords(c.name), ky = searchWords((KY_DICT[c.name] || '') + ' ' + (ALIASES[c.id] || '')).filter((w) => !name.includes(w));
+let CAT_WORDS = [];
+const buildCatWords = () => { CAT_WORDS = CATEGORIES.filter((c) => c.id !== 'other' && !c.hidden).map((c) => {
+  // После переименования ищем и по прежнему названию
+  const old = BASE_CATEGORIES.find((x) => x.id === c.id && x.name !== c.name);
+  const name = searchWords(c.name), ky = searchWords(kyName(c) + ' ' + (ALIASES[c.id] || '') + (old ? ` ${old.name} ${KY_DICT[old.name] || ''}` : '')).filter((w) => !name.includes(w));
   const tasks = TASKS.flatMap(([w, ids]) => (ids.includes(c.id) ? searchWords(w).map((x) => ({ w: x, s: sound(x), rank: 4 + ids.indexOf(c.id) / 10, task: true })) : []));
-  return { id: c.id, words: [...tasks, ...name.map((w, i) => ({ w, s: sound(w), rank: i ? 1 : 0 })), ...ky.map((w) => ({ w, s: sound(w), rank: w === searchWords(KY_DICT[c.name])[0] ? 1.5 : 2 }))] };
-});
+  return { id: c.id, words: [...tasks, ...name.map((w, i) => ({ w, s: sound(w), rank: i ? 1 : 0 })), ...ky.map((w) => ({ w, s: sound(w), rank: w === searchWords(kyName(c))[0] ? 1.5 : 2 }))] };
+}); };
+buildCatWords();
 const root = (w) => w.replace(/[аяыиуюоейь]$/, ''); // «яму» = «яма»
 // Чем меньше число, тем ближе слово: до 6 — начало слова, 10 и больше — догадка (опечатка или буквы внутри слова)
 function closeness(q, x) {
@@ -946,12 +972,12 @@ function searchListings(list, q) {
   words = words.map((w) => cityWord(w) || w);
   if (!words.length) return list;
   const docs = list.map((l) => {
-    const name = (CATEGORIES.find((c) => c.id === l.category) || {}).name || '';
-    return { l, w: [...new Set(searchWords([l.title, l.description, name, KY_DICT[name], l.city, l.place?.address, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    const c = CATEGORIES.find((x) => x.id === l.category) || { name: '' };
+    return { l, w: [...new Set(searchWords([l.title, l.description, c.name, kyName(c), l.city, l.place?.address, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
-  const known = new Set(CATEGORIES.flatMap((c) => searchWords(c.name + ' ' + (KY_DICT[c.name] || ''))).map((w) => cut(w, RU_END)));
+  const known = new Set(CATEGORIES.flatMap((c) => searchWords(c.name + ' ' + kyName(c))).map((w) => cut(w, RU_END)));
   const exact = (q1) => known.has(cut(q1, RU_END));
   const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && (w === cut(q1, KY_END) || w === cut(q1, KY_CASE)));
   const start = (q1, w) => hasKy(q1, w) || (!exact(q1) && q1.length >= 2 && w.startsWith(q1));
@@ -983,10 +1009,13 @@ const MODEL_HINTS = [
 function guessCategory(title) {
   const words = searchWords(title), s = ' ' + words.join(' ') + ' ';
   const first = (hints) => hints.map(([c, re], i) => ({ c, i, at: s.search(re) })).filter((x) => x.at >= 0).sort((a, b) => (a.at + (s[a.at] === ' ')) - (b.at + (s[b.at] === ' ')) || a.i - b.i)[0]?.c;
+  // Виды, добавленные админом, точнее общих: «виброплита», «мини самосвал»
+  const own = CATEGORIES.find((c) => c.custom && !c.hidden && [c.name, c.ky].some((n) => { const w = searchWords(n); return w.length && w.every((x) => words.some((y) => cut(y, RU_END) === cut(x, RU_END))); }));
+  if (own) return own.id;
   const found = first(CAT_HINTS) || first(MODEL_HINTS);
-  if (found) return found;
+  if (found) return catOpen(found) ? found : null;
   // Опечатки: «эксковатор»
-  const one = CATEGORIES.filter((c) => c.id !== 'other' && searchWords(c.name).length === 1);
+  const one = CATEGORIES.filter((c) => c.id !== 'other' && !c.hidden && searchWords(c.name).length === 1);
   for (const w of words) { const c = one.find((x) => similar(w, searchWords(x.name)[0])); if (c) return c.id; }
   return null;
 }
@@ -1025,7 +1054,7 @@ app.post('/api/describe', requireAuth, async (req, res) => {
       const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`,
         f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
       try {
-        const r = await ai.describe({ facts, image, lang: f.ky ? 'ky' : 'ru', categories: CATEGORIES });
+        const r = await ai.describe({ facts, image, lang: f.ky ? 'ky' : 'ru', categories: CATEGORIES.filter((c) => !c.hidden) });
         if (!title && !r.title) return res.status(400).json({ error: 'На фото не видно техники. Напишите название' });
         if (r.description) return res.json({ title: title || r.title, category: category || r.category, description: r.description, ai: true });
       } catch (e) { console.error('[ИИ]', e.message); }
@@ -1078,7 +1107,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
   const active = db.listings.filter((l) => l.ownerId === u.id && l.active).length;
   if (active >= lim.listings) return res.status(402).json({ error: isPro(u) ? 'Достигнут лимит объявлений' : `Бесплатно можно разместить ${lim.listings} объявление. Подключите PRO для неограниченного размещения.`, needPro: !isPro(u) });
   const title = String(b.title || '').trim().slice(0, 100);
-  if (!title || !CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  if (!title || !catOpen(b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
   const photos = (Array.isArray(b.photos) ? b.photos : []).slice(0, lim.photos).map(savePhoto).filter(Boolean);
   const l = {
     id: id(), ownerId: u.id, title, category: b.category, city: b.city,
@@ -1103,7 +1132,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
   if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
   const b = req.body;
   const title = String(b.title || '').trim().slice(0, 100);
-  if (!title || !CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  if (!title || !(catOpen(b.category) || b.category === l.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
   Object.assign(l, {
     title, category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
@@ -1213,7 +1242,7 @@ app.get('/api/requests', (req, res) => {
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
-  if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  if (!catOpen(b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   if (db.requests.filter((x) => x.ownerId === req.user.id && x.createdAt > now() - DAY).length >= REQUESTS_PER_DAY) return res.status(429).json({ error: `За сутки можно подать до ${REQUESTS_PER_DAY} заявок. Попробуйте завтра` });
   const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true, status: 'open', offers: [], createdAt: now(),
     place: readPlace(b.place), photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
@@ -1232,7 +1261,7 @@ app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
   if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
   if (r.status !== 'open') return res.status(400).json({ error: 'Закрытую заявку изменить нельзя' });
   const b = req.body;
-  if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  if (!(catOpen(b.category) || b.category === r.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   Object.assign(r, {
     category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0),
     description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true,
@@ -1614,6 +1643,53 @@ app.post('/api/payments/:id/code', requireAuth, (req, res) => {
 });
 
 // --- Админ: проверка оплат
+// ---------- Виды техники ----------
+const catUsed = (cid) => db.listings.filter((l) => l.category === cid).length + db.requests.filter((r) => r.category === cid).length + db.drivers.filter((d) => d.categories.includes(cid)).length;
+const adminCats = () => CATEGORIES.map((c) => ({ ...c, hidden: !!c.hidden, custom: !!c.custom, ky: kyName(c), ownImage: !!db.cats.edit[c.id]?.image, used: catUsed(c.id) }));
+const catName = (v) => String(v || '').replace(/[<>"&]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+const catsChanged = (res) => { buildCats(); buildCatWords(); save(); res.json(adminCats()); };
+function placeCat(cid, to) {
+  const order = CATEGORIES.map((c) => c.id).filter((x) => x !== cid);
+  order.splice(Math.min(order.length, Math.max(0, Math.round(to) - 1)), 0, cid);
+  db.cats.order = order;
+}
+app.get('/api/admin/categories', requireAdmin, (req, res) => res.json(adminCats()));
+app.post('/api/admin/categories', requireAdmin, (req, res) => {
+  const b = req.body, cur = b.id ? CATEGORIES.find((c) => c.id === b.id) : null;
+  if (b.id && !cur) return res.status(404).json({ error: 'Не найдено' });
+  if (!cur && CATEGORIES.length >= 100) return res.status(400).json({ error: 'Слишком много видов техники' });
+  const name = catName(b.name), ky = catName(b.ky);
+  if (name.length < 2) return res.status(400).json({ error: 'Напишите название' });
+  if (CATEGORIES.some((c) => c !== cur && c.name.toLowerCase() === name.toLowerCase())) return res.status(400).json({ error: 'Такой вид техники уже есть' });
+  const image = b.image ? savePhoto(b.image) : null;
+  if (b.image && !image) return res.status(400).json({ error: 'Картинка не подошла. Выберите другую, до 3 МБ' });
+  const cid = cur?.id || 'c' + id(), e = (db.cats.edit[cid] ||= cur ? {} : { custom: true });
+  e.name = name; e.ky = ky;
+  if (image || b.resetImage) { if (e.image) dropPhotos([e.image]); if (image) e.image = image; else delete e.image; }
+  buildCats();
+  if (Number(b.pos) > 0) placeCat(cid, Number(b.pos));
+  catsChanged(res);
+});
+app.post('/api/admin/categories/:id/hide', requireAdmin, (req, res) => {
+  const c = CATEGORIES.find((x) => x.id === req.params.id);
+  if (!c) return res.status(404).json({ error: 'Не найдено' });
+  if (c.id === 'other') return res.status(400).json({ error: '«Другое» скрыть нельзя: сюда попадает техника без своего вида' });
+  (db.cats.edit[c.id] ||= {}).hidden = !!req.body.on;
+  catsChanged(res);
+});
+app.post('/api/admin/categories/:id/move', requireAdmin, (req, res) => {
+  if (!CATEGORIES.some((x) => x.id === req.params.id) || !(Number(req.body.to) > 0)) return res.status(404).json({ error: 'Не найдено' });
+  placeCat(req.params.id, Number(req.body.to));
+  catsChanged(res);
+});
+app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
+  const cid = req.params.id, e = db.cats.edit[cid];
+  if (!e?.custom) return res.status(400).json({ error: 'Этот вид можно только скрыть' });
+  if (catUsed(cid)) return res.status(400).json({ error: 'С этим видом есть объявления, заявки или анкеты. Его можно только скрыть' });
+  if (e.image) dropPhotos([e.image]);
+  delete db.cats.edit[cid]; db.cats.order = db.cats.order.filter((x) => x !== cid);
+  catsChanged(res);
+});
 app.get('/api/admin/payments', requireAdmin, (req, res) => {
   const list = db.payments.filter((p) => p.status !== 'awaiting').sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 100)
     .map((p) => { const u = db.users.find((x) => x.id === p.userId); return { ...paymentView(p), activated: !!p.activated, userName: u?.name, userPhone: u?.phone, codeAt: p.codeAt }; });

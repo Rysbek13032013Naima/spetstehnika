@@ -7,7 +7,7 @@ const state = { q: '', category: '', city: localStorage.getItem('city') || '', d
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
-const cat = (id) => META.categories.find((c) => c.id === id) || { name: id, icon: '⚙️' };
+const cat = (id) => META.categories.find((c) => c.id === id) || META.hiddenCategories?.find((c) => c.id === id) || { name: id, icon: '⚙️' };
 const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 60 ? `${m || 1} мин назад` : m < 1440 ? `${Math.round(m / 60)} ч назад` : `${Math.round(m / 1440)} дн назад`; };
 const date = (t) => new Date(t).toLocaleDateString('ru-RU');
 const token = () => localStorage.getItem('token');
@@ -86,8 +86,10 @@ function handleErr(e) {
   else if (e.needPro) proSheet(e.message);
   else toast(e.message);
 }
+// Скрытый админом вид остаётся в списке у тех, кто его уже выбрал
+const catsWith = (...ids) => [...META.categories, ...(META.hiddenCategories || []).filter((c) => ids.includes(c.id))];
 // Выбор техники: обычный select (форма и черновик работают с ним), но список открывается свой, с картинками
-const catSelect = (attr, sel, empty) => `<div class="csel"><select ${attr} tabindex="-1">${opts(META.categories.map(({ id, name }) => ({ id, name })), sel, empty)}</select><button type="button" data-csel aria-label="Выберите технику"></button></div>`;
+const catSelect = (attr, sel, empty) => `<div class="csel"><select ${attr} tabindex="-1">${opts(catsWith(sel).map(({ id, name }) => ({ id, name })), sel, empty)}</select><button type="button" data-csel aria-label="Выберите технику"></button></div>`;
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-csel]');
   if (!b) return;
@@ -254,14 +256,14 @@ function cardHtml(l) {
 
 // ---------- Страницы ----------
 // Картинка категории (рисуются в tools/draw-tech.js)
-const catImg = (id) => `cat/${id || 'all'}.svg`;
+const catImg = (id) => esc((id && cat(id).image) || `cat/${id || 'all'}.svg`);
 // Длинные названия переносим по слогам, а не где попало
 const tileName = (c) => c.name.split(' (')[0].replace(/^(Асфальто|Траншее|Контейнеро)(?=[а-я])/, '$1\u00AD');
 const CATS_SHORT = 7; // сколько видов техники видно на телефоне до «Показать все»
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
     <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Кран, яма, мусор…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a><div class="sugg" id="sugg" hidden></div></form>
-    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${tileName(c)}</span></button>`).join('')}</div>
+    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${esc(tileName(c))}</span></button>`).join('')}</div>
     <button type="button" class="allcats" id="allcats" aria-expanded="false"></button>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
@@ -824,7 +826,7 @@ async function pageDriverForm(head, city) {
     ${d ? `<p class="muted">У вас уже есть анкета — здесь можно её изменить. ${d.active ? '🟢 Видна заказчикам' : '⚪ Скрыта'}</p>` : ''}
     <label>Имя *</label><input name="name" maxlength="60" value="${esc(d?.name || ME.user.name)}" required>
     <label>Город *</label><select name="city">${opts(META.cities, d?.city || city)}</select>
-    <label>На какой технике работаете *</label>${chips('categories', META.categories)}
+    <label>На какой технике работаете *</label>${chips('categories', catsWith(...sel.categories))}
     <label>Права и удостоверения *</label>${chips('licenses', META.licenses)}
     <label>Стаж, лет *</label><input name="experience" type="number" inputmode="numeric" min="0" max="60" value="${d ? d.experience : ''}" placeholder="Например: 5" required>
     <label>Опыт работы *</label><textarea name="about" maxlength="1500" required placeholder="Где и сколько работали, на какой технике (марки), какие работы выполняли. Например: 5 лет на JCB 3CX в стройкомпании — траншеи, котлованы, погрузка">${esc(d?.about || '')}</textarea>
@@ -1009,7 +1011,7 @@ async function pageProfile() {
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
     ${u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
-    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a>' : ''}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a><a class="btn dark" href="#/cats" style="margin-bottom:12px">🚜 Админ: виды техники</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <a class="btn ghost" href="#/favorites">❤️ Избранное</a>
@@ -1189,6 +1191,77 @@ async function pageAdmin() {
   document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина отказа (увидит клиент):', 'Оплата с таким кодом не найдена'); if (reason === null) return; await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
 }
 
+// ---------- Админ: виды техники ----------
+// Картинка для плитки: уменьшаем и сохраняем прозрачный фон
+function tileImage(file) {
+  return new Promise((ok, no) => {
+    const img = new Image();
+    img.onerror = () => no(new Error('Не удалось открыть картинку'));
+    img.onload = () => {
+      const k = Math.min(1, 400 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.max(1, img.width * k); c.height = Math.max(1, img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src); ok(c.toDataURL('image/webp', 0.85));
+    };
+    img.src = URL.createObjectURL(file);
+  });
+}
+async function pageCats() {
+  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
+  let list = await api('/api/admin/categories');
+  const changed = async (next) => { list = next; META = await api('/api/meta'); draw(); };
+  const run = async (fn) => { try { await changed(await fn()); } catch (er) { toast(er.message, 4000); } };
+  const img = (c) => esc(c.image || `cat/${c.id}.svg`);
+  const draw = () => {
+    $app.innerHTML = `<h1>Виды техники</h1><p class="muted">Изменения сразу видны на сайте. В приложении — после повторного открытия.</p>
+      <button type="button" class="btn" id="catAdd" style="margin-bottom:12px">+ Добавить вид техники</button>
+      ${list.map((c, i) => `<div class="box catrow ${c.hidden ? 'off' : ''}"><img src="${img(c)}" alt=""><div class="in"><b class="notr">${esc(c.name)}</b><div class="muted notr">${esc(c.ky || '—')}</div>${c.hidden ? '<span class="tag">Скрыт</span>' : ''}</div>
+        <div class="mvs"><button type="button" data-up="${i}" aria-label="Выше" ${i ? '' : 'disabled'}>↑</button><button type="button" data-down="${i}" aria-label="Ниже" ${i < list.length - 1 ? '' : 'disabled'}>↓</button></div>
+        <button type="button" class="btn sm ghost" data-edit="${c.id}">Изменить</button></div>`).join('')}`;
+    document.getElementById('catAdd').onclick = () => form();
+    $app.querySelectorAll('[data-edit]').forEach((b) => b.onclick = () => form(list.find((c) => c.id === b.dataset.edit)));
+    $app.querySelectorAll('[data-up],[data-down]').forEach((b) => b.onclick = () => {
+      const i = +(b.dataset.up ?? b.dataset.down), to = b.dataset.up ? i : i + 2;
+      run(() => api(`/api/admin/categories/${list[i].id}/move`, { method: 'POST', body: { to } }));
+    });
+  };
+  const form = (c) => {
+    let image = null, resetImage = false;
+    const start = c ? img(c) : 'cat/other.svg', pos = c ? list.indexOf(c) + 1 : list.length;
+    const m = modal(`<form class="catform"><h2 style="margin-top:0">${c ? 'Изменить вид техники' : 'Новый вид техники'}</h2>
+      <label>Название на русском *</label><input name="name" maxlength="40" required value="${esc(c?.name || '')}">
+      <label>Название на кыргызском</label><input name="ky" maxlength="40" value="${esc(c?.ky || '')}">
+      <label>Картинка</label><div class="catpic"><img src="${start}" alt=""><label class="btn sm ghost">Выбрать картинку<input type="file" accept="image/*" hidden></label><button type="button" class="linkb" data-reset ${c?.ownImage ? '' : 'hidden'}>Вернуть прежнюю</button></div>
+      <p class="muted" style="font-size:12px">Лучше всего техника сбоку, на белом или прозрачном фоне</p>
+      <label>Место в списке</label><input name="pos" type="number" inputmode="numeric" min="1" max="${list.length + (c ? 0 : 1)}" value="${pos}">
+      <button class="btn" style="margin-top:14px">Сохранить</button>
+      ${c && c.id !== 'other' ? `<button type="button" class="btn ghost" data-hide style="margin-top:8px">${c.hidden ? 'Показать на сайте' : 'Скрыть с сайта'}</button>` : ''}
+      ${c?.custom && !c.used ? '<button type="button" class="btn danger" data-del style="margin-top:8px">Удалить</button>' : ''}
+      ${c?.used ? `<p class="muted" style="font-size:12px">Объявлений, заявок и анкет с этим видом: ${c.used}. Если скрыть, они останутся.</p>` : ''}
+      <button type="button" class="linkb" data-x style="margin-top:10px">Закрыть</button></form>`);
+    const f = m.querySelector('form'), pic = m.querySelector('.catpic img'), reset = m.querySelector('[data-reset]');
+    f.querySelector('[type=file]').onchange = async (e) => {
+      if (!e.target.files[0]) return;
+      try { image = await tileImage(e.target.files[0]); resetImage = false; pic.src = image; reset.hidden = false; } catch (er) { toast(er.message); }
+      e.target.value = '';
+    };
+    reset.onclick = () => { image = null; resetImage = !!c?.ownImage; pic.src = !c || c.custom ? 'cat/other.svg' : `cat/${c.id}.svg`; reset.hidden = true; };
+    m.querySelector('[data-x]').onclick = () => m.remove();
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = f.querySelector('button.btn'); btn.disabled = true;
+      try {
+        const next = await api('/api/admin/categories', { method: 'POST', body: { id: c?.id, name: f.elements.name.value, ky: f.elements.ky.value, pos: +f.elements.pos.value, image, resetImage } });
+        m.remove(); await changed(next); toast('Сохранено');
+      } catch (er) { toast(er.message, 4000); btn.disabled = false; }
+    };
+    const hide = m.querySelector('[data-hide]'), del = m.querySelector('[data-del]');
+    if (hide) hide.onclick = () => { m.remove(); run(() => api(`/api/admin/categories/${c.id}/hide`, { method: 'POST', body: { on: !c.hidden } })); };
+    if (del) del.onclick = () => { if (!confirm('Удалить этот вид техники?')) return; m.remove(); run(() => api('/api/admin/categories/' + c.id, { method: 'DELETE' })); };
+  };
+  draw();
+}
+
 // ---------- Установка приложения на телефон ----------
 let installEvt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true || !!window.Capacitor?.isNativePlatform?.();
@@ -1248,11 +1321,11 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
