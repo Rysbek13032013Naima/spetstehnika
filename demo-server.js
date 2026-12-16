@@ -228,8 +228,8 @@ const KY_DICT = fs.existsSync(KY_FILE) ? JSON.parse(fs.readFileSync(KY_FILE, 'ut
 const CITIES = ['Бишкек', 'Ош', 'Джалал-Абад', 'Каракол', 'Токмок', 'Кара-Балта', 'Нарын', 'Талас', 'Баткен', 'Чолпон-Ата'];
 const PLANS = [
   { id: 'pro1', name: 'PRO на 1 месяц', months: 1, price: 990 },
-  { id: 'pro3', name: 'PRO на 3 месяца', months: 3, price: 2490, badge: 'Выгодно' },
-  { id: 'pro12', name: 'PRO на 12 месяцев', months: 12, price: 7990, badge: '-33%' },
+  { id: 'pro3', name: 'PRO на 3 месяца', months: 3, price: 2490 },
+  { id: 'pro12', name: 'PRO на 12 месяцев', months: 12, price: 7990 },
 ];
 // VIP: заявка клиента поднимается в самый верх списка на несколько дней
 // ТОП: объявление поднимается в самый верх каталога, оплата за каждый день
@@ -267,6 +267,15 @@ function buildCats() {
   CATEGORIES = db.cats.order.length ? all.map((c, i) => ({ c, i })).sort((a, b) => at(a.c) - at(b.c) || a.i - b.i).map((x) => x.c) : all;
 }
 buildCats();
+// Акция и цены: админ меняет их в разделе «Тарифы и акция». promo — PRO бесплатно для всех
+db.tariff = { promo: process.env.PROMO_PRO !== '0', prices: {}, ...db.tariff };
+const promoOn = () => db.tariff.promo;
+const PRICE_ITEMS = { pro1: PLANS[0], pro3: PLANS[1], pro12: PLANS[2], top: TOP, vip: VIP };
+function applyPrices() {
+  for (const [k, item] of Object.entries(PRICE_ITEMS)) if (db.tariff.prices[k] > 0) item.price = db.tariff.prices[k];
+  for (const p of PLANS) { const off = Math.round((1 - p.price / (PLANS[0].price * p.months)) * 100); p.badge = off > 0 ? `-${off}%` : undefined; }
+}
+applyPrices();
 const catOpen = (cid) => CATEGORIES.some((c) => c.id === cid && !c.hidden);
 db.users.forEach((u) => (u.blocked ||= []));
 db.drivers.forEach((d) => { d.docs ||= []; d.docsStatus ||= 'none'; });
@@ -312,7 +321,8 @@ function checkPassword(pw, stored) {
 const passwordError = (pw) => (pw.length < 6 || !/[a-zA-Zа-яА-ЯёЁ]/.test(pw) || !/\d/.test(pw)) ? 'Пароль: минимум 6 символов, хотя бы одна буква и одна цифра' : null;
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-const isPro = (u) => !!u && u.proUntil > now();
+const paidPro = (u) => !!u && u.proUntil > now(); // значок и место выше: в акцию PRO есть у всех, отличать некого
+const isPro = (u) => !!u && (promoOn() || paidPro(u));
 // На рабочем сайте одного номера мало: телефон при регистрации не проверяется. Отметку admin ставит только сервер (ADMIN_PASSWORD, см. ниже)
 const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone) && (!PROD || u.admin === true);
 const limits = (u) => (isPro(u) ? PRO_LIMITS : FREE_LIMITS);
@@ -606,7 +616,7 @@ const placeView = (p, exact) => (!p ? null : p.lat == null || exact ? p : { addr
 function listingView(l, withStats) {
   const owner = db.users.find((u) => u.id === l.ownerId);
   const { stats, phone, ...rest } = l;
-  return { ...rest, place: placeView(l.place, withStats), top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
+  return { ...rest, place: placeView(l.place, withStats), top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: paidPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
 }
 
 // Контент виден, если автор не забанен и зритель его не заблокировал
@@ -618,7 +628,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -829,7 +839,7 @@ app.get('/api/users/:id', (req, res) => {
   const reviews = db.reviews.filter((r) => r.targetId === u.id && vis(r.authorId)).sort((a, b) => b.createdAt - a.createdAt)
     .map((r) => ({ ...r, authorName: db.users.find((x) => x.id === r.authorId)?.name || 'Пользователь', mine: req.user?.id === r.authorId }));
   res.json({
-    id: u.id, name: u.name, pro: isPro(u), createdAt: u.createdAt,
+    id: u.id, name: u.name, pro: paidPro(u), createdAt: u.createdAt,
     rating: ratingOf(u.id), stats: userStats(u.id), reviews,
     listings: db.listings.filter((l) => l.ownerId === u.id && l.active && !l.adminHidden).map((l) => listingView(l)),
     blocked: !!req.user?.blocked.includes(u.id), banned: !!u.banned,
@@ -1137,7 +1147,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
     title, category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
-    place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, limits(req.user).photos), updatedAt: now(),
+    place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, Math.max(limits(req.user).photos, l.photos.length)), updatedAt: now(),
   });
   save();
   res.json(listingView(l, true));
@@ -1228,7 +1238,7 @@ function requestView(r, viewer) {
     ...r, visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(), phoneOk: !!owner?.phoneVerified && normPhone(r.phone) === owner.phone,
     offersCount: r.offers.length,
     myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
-    offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
+    offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: paidPro(u), rating: ratingOf(o.userId) }; }) : undefined,
     phone: mine || (viewer && r.offers.some((o) => o.userId === viewer.id)) ? r.phone : undefined,
     place: placeView(r.place, mine || (viewer && r.offers.some((o) => o.userId === viewer.id))),
   };
@@ -1306,7 +1316,7 @@ function driverView(d, viewer) {
   const { stats, phone, docs, docsReason, ...rest } = d;
   const mine = viewer && viewer.id === d.ownerId;
   return {
-    ...rest, views: stats.view.length, ownerPro: isPro(owner), rating: ratingOf(d.ownerId), mine,
+    ...rest, views: stats.view.length, ownerPro: paidPro(owner), rating: ratingOf(d.ownerId), mine,
     docTypes: [...new Set(docs.map((x) => x.type))], // заказчикам — только названия документов
     ...(mine ? { stats: statCounts(d), phone, docs: docs.map((x) => ({ id: x.id, type: x.type, at: x.at })), docsReason: docsReason || '' } : {}),
   };
@@ -1577,6 +1587,7 @@ app.post('/api/payments/create', requireAuth, (req, res) => {
   } else {
     const plan = PLANS.find((x) => x.id === planId);
     if (!plan) return res.status(400).json({ error: 'Тариф не найден' });
+    if (promoOn()) return res.status(400).json({ error: 'Сейчас PRO бесплатный для всех, платить не нужно' });
     fields = { kind: 'pro', planId: plan.id, amount: plan.price };
   }
   // Незавершённый платёж за то же самое не плодим
@@ -1689,6 +1700,21 @@ app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
   if (e.image) dropPhotos([e.image]);
   delete db.cats.edit[cid]; db.cats.order = db.cats.order.filter((x) => x !== cid);
   catsChanged(res);
+});
+const tariffView = () => ({ promo: promoOn(), prices: Object.fromEntries(Object.entries(PRICE_ITEMS).map(([k, x]) => [k, x.price])) });
+app.get('/api/admin/tariff', requireAdmin, (req, res) => res.json(tariffView()));
+app.post('/api/admin/tariff', requireAdmin, (req, res) => {
+  const { promo, prices } = req.body;
+  const next = {};
+  for (const [k, v] of Object.entries(prices && typeof prices === 'object' ? prices : {})) {
+    if (!Object.hasOwn(PRICE_ITEMS, k)) continue;
+    if (!Number.isInteger(v) || v < 1 || v > 1e6) return res.status(400).json({ error: 'Цена: целое число от 1 до 1 000 000 сом' });
+    next[k] = v;
+  }
+  if (typeof promo === 'boolean') db.tariff.promo = promo;
+  Object.assign(db.tariff.prices, next);
+  applyPrices(); save();
+  res.json(tariffView());
 });
 app.get('/api/admin/payments', requireAdmin, (req, res) => {
   const list = db.payments.filter((p) => p.status !== 'awaiting').sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 100)

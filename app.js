@@ -224,7 +224,7 @@ function topSheet(listingId) {
   bindOffer(m, () => startPay({ listingId, days }, m));
 }
 function proSheet(text) {
-  if (IOS_APP) return;
+  if (IOS_APP || META.promo) return toast(text);
   const p = META.plans[0];
   const m = offerSheet('Больше клиентов с <span class="vip">⭐ PRO</span>', text, ['Ваши объявления выше остальных', `Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'], `${money(p.price)} <small>в месяц</small>`, 'Подключить PRO');
   bindOffer(m, () => { m.remove(); location.hash = '#/pro'; });
@@ -741,7 +741,7 @@ async function pageEditListing(id) {
   const photos = [...l.photos];
   $app.innerHTML = `<h1>Изменить объявление</h1><form id="lf" class="box">
     <div class="seg" style="margin:0"><button type="button" data-d="rent" class="${deal === 'rent' ? 'on' : ''}">Сдаю в аренду</button><button type="button" data-d="sale" class="${deal === 'sale' ? 'on' : ''}">Продаю</button></div>
-    <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
+    <label>Фото (до ${Math.max(ME.limits.photos, l.photos.length)})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
     ${placeField(l.place, ...PLACE_LISTING)}
@@ -751,7 +751,7 @@ async function pageEditListing(id) {
     <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(l.phone || ME.user.phone)}">
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
-  bindPhotoPicker('ph', 'pf', photos, ME.limits.photos);
+  bindPhotoPicker('ph', 'pf', photos, Math.max(ME.limits.photos, l.photos.length));
   bindHelper(document.getElementById('lf'), () => deal, photos);
   bindPlace(document.getElementById('lf'));
   document.getElementById('lf').onsubmit = async (e) => {
@@ -965,6 +965,14 @@ function resize(file) {
 
 async function pagePro() {
   const pro = ME?.user.pro;
+  if (META.promo) {
+    $app.innerHTML = `<div class="hero"><h1>🎁 PRO бесплатно для всех</h1><p>Акция на время запуска площадки. Платить и включать ничего не нужно: PRO уже работает у каждого.</p></div>
+      <div class="box promo"><ul>${[`Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'].map((t) => `<li><span class="ck">✓</span><span>${t}</span></li>`).join('')}</ul>
+        ${IOS_APP ? '' : `<div class="cost"><s>${money(META.plans[0].price)}</s> <b>0 сом</b> <small>в месяц</small></div>`}
+        <a class="btn" href="#/new?t=listing">Подать объявление</a></div>
+      <p class="muted">Когда акция закончится, PRO станет платным. Деньги сами не спишутся, а размещённые объявления останутся.</p>`;
+    return;
+  }
   $app.innerHTML = `
     <div class="hero"><h1>⭐ Specteh.KG PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
     ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
@@ -1047,14 +1055,14 @@ async function pageProfile() {
   const u = ME.user, lp = ME.lastPayment;
   $app.innerHTML = `
     <div class="box" style="display:flex;align-items:center;gap:12px">
-      <div style="font-size:40px">👤</div><div style="flex:1"><b>${esc(u.name)}</b> ${u.pro ? '<span class="badge">⭐ PRO</span>' : ''}<div class="muted">${fmtPhone(u.phone)}</div>
+      <div style="font-size:40px">👤</div><div style="flex:1"><b>${esc(u.name)}</b> ${u.proUntil > Date.now() ? '<span class="badge">⭐ PRO</span>' : ''}<div class="muted">${fmtPhone(u.phone)}</div>
       <div>${ratingHtml(ME.rating, true)}</div></div>
       <button class="btn sm ghost" id="logout">Выйти</button></div>
     ${lp && lp.status === 'review' ? `<a class="probar" href="#/pay/${lp.id}">⏳ Оплата ${money(lp.amount)} на проверке</a>` : ''}
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
-    ${u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
+    ${META.promo ? `<div class="probar"><span>🎁 PRO бесплатно на время запуска</span><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Что входит</a></div>` : u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
-    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a><a class="btn dark" href="#/cats" style="margin-bottom:12px">🚜 Админ: виды техники</a>' : ''}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a><a class="btn dark" href="#/cats" style="margin-bottom:12px">🚜 Админ: виды техники</a><a class="btn dark" href="#/tariff" style="margin-bottom:12px">💰 Админ: тарифы и акция</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <a class="btn ghost" href="#/favorites">❤️ Избранное</a>
@@ -1249,6 +1257,31 @@ function tileImage(file) {
     img.src = URL.createObjectURL(file);
   });
 }
+async function pageTariff() {
+  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
+  let t = await api('/api/admin/tariff');
+  const send = async (body) => {
+    try { t = await api('/api/admin/tariff', { method: 'POST', body }); META = await api('/api/meta'); await loadMe(); toast('Сохранено'); draw(); }
+    catch (er) { toast(er.message, 4000); }
+  };
+  const field = (k, label) => `<label>${label}, сом</label><input name="${k}" type="number" inputmode="numeric" min="1" max="1000000" step="1" required value="${t.prices[k]}">`;
+  const draw = () => {
+    $app.innerHTML = `<h1>Тарифы и акция</h1>
+      <div class="box"><b>${t.promo ? '🎁 Акция включена' : 'Акция выключена'}</b>
+        <p class="muted">${t.promo ? 'PRO бесплатно у всех. Купить PRO сейчас нельзя.' : 'PRO работает только у тех, кто оплатил.'}</p>
+        <button type="button" class="btn ${t.promo ? 'ghost' : ''}" id="promo">${t.promo ? 'Выключить акцию' : 'Включить акцию: PRO бесплатно всем'}</button></div>
+      <form class="box" id="prices"><b>Цены</b>
+        ${field('pro1', 'PRO на 1 месяц')}${field('pro3', 'PRO на 3 месяца')}${field('pro12', 'PRO на 12 месяцев')}${field('top', 'ТОП за 1 день')}${field('vip', `VIP за ${META.vip.days} дня`)}
+        <p class="muted">Скидка за 3 и 12 месяцев считается сама. Кто уже оплатил, у того ничего не изменится.</p>
+        <button class="btn">Сохранить цены</button></form>`;
+    document.getElementById('promo').onclick = () => {
+      if (t.promo && !confirm('Выключить акцию? Бесплатно останется 1 объявление, 3 фото и 3 отклика в день. Уже размещённые объявления останутся.')) return;
+      send({ promo: !t.promo });
+    };
+    document.getElementById('prices').onsubmit = (e) => { e.preventDefault(); send({ prices: Object.fromEntries([...new FormData(e.target)].map(([k, v]) => [k, Number(v)])) }); };
+  };
+  draw();
+}
 async function pageCats() {
   if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
   let list = await api('/api/admin/categories');
@@ -1364,11 +1397,11 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats };
+    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
