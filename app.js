@@ -276,7 +276,7 @@ async function pageHome() {
       : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
   };
   document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = q.value; hideSugg(); q.blur(); reload(); };
-  // На телефоне видны первые виды и выбранный, остальные — по кнопке. На компьютере видны все
+  // Видны первые виды и выбранный, остальные — по кнопке (и на телефоне, и на компьютере)
   const tiles = [...document.querySelectorAll('.cat')], all = document.getElementById('allcats');
   let open = false;
   const drawCats = () => {
