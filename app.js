@@ -101,6 +101,12 @@ document.addEventListener('click', (e) => {
   };
 });
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
+// Первое сообщение в WhatsApp сразу на двух языках: неизвестно, на каком говорит собеседник
+const WA_TEXT = {
+  listing: (title) => `Ассалааму алайкум!\nSpectehnika.kg сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Spectehnika.kg.`,
+  driver: `Ассалааму алайкум!\nSpectehnika.kg сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Spectehnika.kg.`,
+  request: (tech) => `Ассалааму алайкум!\nSpectehnika.kg сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Spectehnika.kg: ${tech}.`,
+};
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
 // Черновики форм: текст не теряется при переходе на другую вкладку или закрытии сайта. Фото помним, пока сайт открыт
@@ -313,7 +319,7 @@ async function pageListing(id) {
   const c = cat(l.category);
   const gal = l.photos.length ? l.photos.map((p, i) => `<img src="${esc(p)}" alt="${esc(l.title)}${i ? ', ' + (i + 1) : ''}"${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}"></div>`;
   const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
-  const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
+  const msg = WA_TEXT.listing(l.title);
   $app.innerHTML = `
     ${l.active ? '' : '<div class="probar">Объявление снято с публикации. Уточните у владельца, актуально ли оно.</div>'}
     <div class="box">
@@ -406,7 +412,7 @@ function reqHtml(r) {
   const c = cat(r.category);
   let action = '';
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
-  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, 'Здравствуйте! Пишу по вашей заявке на Spectehnika.kg: ' + c.name))}">WhatsApp</a>`}</div>` : ''}`;
+  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name)))}">WhatsApp</a>`}</div>` : ''}`;
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
@@ -780,7 +786,7 @@ async function pageDrivers() {
 
 async function pageDriver(id) {
   const d = await api('/api/drivers/' + id);
-  const msg = `Здравствуйте! Нашёл вашу анкету водителя на Spectehnika.kg`;
+  const msg = WA_TEXT.driver;
   $app.innerHTML = `
     <div class="box">
       <div style="display:flex;gap:14px;align-items:center">${avatar(d, 'dava big')}
