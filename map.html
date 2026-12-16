@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Карта — Spectehnika.kg</title><link rel="stylesheet" href="leaflet/leaflet.css">
+<style>html,body,#m{height:100%;margin:0;background:#e5e7eb}.pin{font-size:34px;line-height:34px;text-align:center}.leaflet-control-attribution{font-size:10px}</style></head>
+<body><div id="m"></div><script src="leaflet/leaflet.js"></script>
+<script>
+// Карта для сайта и приложения. ?lat&lng — точка, clat&clng — куда смотреть без точки, edit=1 — точку можно двигать, approx=1 — примерный район
+const q = new URLSearchParams(location.search), n = (k) => (q.get(k) ? Number(q.get(k)) : NaN);
+const edit = q.get('edit') === '1', has = Number.isFinite(n('lat')) && Number.isFinite(n('lng'));
+const at = has ? [n('lat'), n('lng')] : [n('clat') || 42.8746, n('clng') || 74.5698];
+// При просмотре карта не перехватывает прокрутку страницы
+const map = L.map('m', { scrollWheelZoom: edit, dragging: edit || !L.Browser.mobile, attributionControl: true }).setView(at, has ? 15 : 12);
+map.attributionControl.setPrefix('');
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+const icon = L.divIcon({ className: 'pin', html: '📍', iconSize: [34, 34], iconAnchor: [17, 34] });
+let pin = null;
+const tell = (p) => {
+  const msg = JSON.stringify({ type: 'map-point', lat: +p.lat.toFixed(6), lng: +p.lng.toFixed(6) });
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg); else parent.postMessage(msg, '*');
+};
+const put = (p) => {
+  if (pin) return pin.setLatLng(p);
+  pin = L.marker(p, { icon, draggable: edit, autoPan: true }).addTo(map);
+  pin.on('dragend', () => tell(pin.getLatLng()));
+};
+if (has) q.get('approx') === '1' ? L.circle(at, { radius: 200, color: '#d97706', fillColor: '#f59e0b', fillOpacity: 0.25 }).addTo(map) : put(at);
+if (edit) map.on('click', (e) => { put(e.latlng); tell(e.latlng); });
+</script></body></html>

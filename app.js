@@ -285,7 +285,7 @@ async function pageListing(id) {
       <div class="gallery">${gal}</div>
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
-      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>
+      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>${placeHtml(l.place)}
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
@@ -380,7 +380,7 @@ function reqHtml(r) {
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
-    <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
+    <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>${placeHtml(r.place)}
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
     <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
 }
@@ -408,6 +408,7 @@ async function pageNew(params) {
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
       <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      ${placeField(null, ...PLACE_LISTING)}
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>${describeBtn()}
@@ -419,6 +420,7 @@ async function pageNew(params) {
     html += `<form id="rf" class="box">
       <p class="muted" style="margin-top:0">Опишите задачу и предложите цену — владельцы техники откликнутся, вы выберете лучшее предложение.</p>
       <div class="row"><div><label>Какая техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      ${placeField(null, ...PLACE_REQUEST)}
       <label>Что нужно сделать *</label><textarea name="description" required placeholder="Например: выкопать траншею 30 м, вывезти грунт"></textarea>
       <div class="row"><div><label>Когда</label><input name="date" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" placeholder="Необязательно"></div></div>
       <label>Фото места работ (до ${META.requestPhotos})</label>
@@ -438,11 +440,12 @@ async function pageNew(params) {
     document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { setDeal(b.dataset.d); saveDraft(); });
     setDeal(deal);
     bindHelper(document.getElementById('lf'), () => deal, photos, saveDraft);
+    bindPlace(document.getElementById('lf'), true, saveDraft);
     bindPhotoPicker('ph', 'pf', photos, ME.limits.photos, `Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)'));
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
       try {
-        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
+        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
         draft.clear('listing'); toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
         setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
@@ -450,13 +453,65 @@ async function pageNew(params) {
   } else {
     const photos = (draft.photos.request ||= []);
     bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
-    draft.bind('request', document.getElementById('rf'));
+    bindPlace(document.getElementById('rf'), true, draft.bind('request', document.getElementById('rf')));
     document.getElementById('rf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Отправляем…';
-      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
+      try { const nr = await api('/api/requests', { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, place: readPlace(f), photos } }); draft.clear('request'); toast('Заявка отправлена! Ждите откликов'); location.hash = '#/profile'; setTimeout(() => vipSheet(nr.id), 900); }
       catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Отправить заявку'; }
     };
   }
+}
+// ---------- Место: определить, поправить адрес, поставить точку ----------
+const mapUrl = (p, extra = '') => `map.html?lat=${p.lat}&lng=${p.lng}${p.approx ? '&approx=1' : ''}${extra}`;
+// Показ места в объявлении и заявке. Карта грузится только по нажатию, чтобы не тратить трафик
+const placeHtml = (p) => !p ? '' : `<div class="place">${p.address ? `<div class="desc">📍 ${esc(p.address)}</div>` : ''}${p.lat != null ? `<button type="button" class="linkb" data-map="${esc(mapUrl(p))}">🗺 ${p.approx ? 'Примерное место на карте' : 'Показать на карте'}</button>${p.approx ? '' : ` <a class="linkb" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}">Маршрут</a>`}` : ''}</div>`;
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-map]');
+  if (b) b.closest('.place').insertAdjacentHTML('beforeend', `<iframe class="map" src="${esc(b.dataset.map)}" title="Карта"></iframe>`), b.remove();
+});
+const placeField = (p, label, hint) => `<label>${label}</label><input name="address" maxlength="150" value="${esc(p?.address || '')}" placeholder="Например: Ак-Жар, ул. 28, дом 7">
+  <input type="hidden" name="point" value="${p?.lat != null ? p.lat + ',' + p.lng : ''}">
+  <div class="helper"><button type="button" class="btn sm ghost" data-here>📍 Моё место</button><button type="button" class="btn sm ghost" data-onmap>🗺 На карте</button><button type="button" class="linkb" data-nopoint hidden>Убрать точку</button></div>
+  <div data-mapbox></div><p class="muted" style="margin:6px 0 0;font-size:12px">${hint}</p>`;
+const PLACE_LISTING = ['Где техника', 'Адрес увидят все. Точку на карте показываем примерно, без точного дома.'], PLACE_REQUEST = ['Где работать', 'Адрес увидят все. Точное место на карте увидит тот, кто откликнулся.'];
+const readPlace = (f) => { const [lat, lng] = f.point.value ? f.point.value.split(',').map(Number) : []; return { address: f.address.value, lat, lng }; };
+function bindPlace(form, isNew, changed = () => {}) {
+  const box = form.querySelector('[data-mapbox]'), here = form.querySelector('[data-here]'), no = form.querySelector('[data-nopoint]');
+  const frame = (url) => { box.innerHTML = `<iframe class="map" src="${esc(url)}" title="Карта"></iframe><p class="muted" style="margin:6px 0 0;font-size:12px">Нажмите на карту или передвиньте точку</p>`; };
+  const draw = () => {
+    const p = readPlace(form); no.hidden = p.lat == null;
+    if (p.lat != null) frame(mapUrl(p, '&edit=1')); else box.innerHTML = '';
+  };
+  const setPoint = async (lat, lng, redraw) => {
+    form.point.value = lat + ',' + lng; no.hidden = false; changed();
+    if (redraw) draw();
+    const r = await api(`/api/geo?lat=${lat}&lng=${lng}`).catch((e) => { toast(e.message); form.point.value = ''; draw(); changed(); });
+    if (!r) return;
+    if (r.address) form.address.value = r.address; else toast('Место отмечено. Напишите адрес');
+    if (r.city) form.city.value = r.city;
+    changed();
+  };
+  const locate = (quiet) => {
+    const fail = () => { here.disabled = false; here.textContent = '📍 Моё место'; if (!quiet) toast('Не получилось определить место. Напишите адрес или отметьте на карте'); };
+    if (!navigator.geolocation) return fail();
+    here.disabled = true; here.textContent = 'Определяем…';
+    navigator.geolocation.getCurrentPosition(async (g) => {
+      await setPoint(+g.coords.latitude.toFixed(6), +g.coords.longitude.toFixed(6), true);
+      here.disabled = false; here.textContent = '📍 Моё место';
+    }, fail, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+  };
+  here.onclick = () => locate(false);
+  form.querySelector('[data-onmap]').onclick = () => { if (form.point.value) return draw(); const [a, b] = META.cityPoints[form.city.value]; frame(`map.html?edit=1&clat=${a}&clng=${b}`); };
+  no.onclick = () => { form.point.value = ''; draw(); changed(); };
+  const onMsg = (e) => {
+    if (!form.isConnected) return window.removeEventListener('message', onMsg);
+    if (e.origin !== location.origin || e.source !== box.querySelector('iframe')?.contentWindow) return;
+    try { const m = JSON.parse(e.data); if (m.type === 'map-point') setPoint(m.lat, m.lng, false); } catch { /* чужое сообщение */ }
+  };
+  window.addEventListener('message', onMsg);
+  draw();
+  // Человек уже разрешал геолокацию — в новой форме место появляется само
+  if (isNew && !form.address.value && !form.point.value) navigator.permissions?.query({ name: 'geolocation' }).then((p) => p.state === 'granted' && form.isConnected && locate(true), () => {});
 }
 // ---------- Редактирование своего объявления и заявки ----------
 // Помощь с объявлением: вид техники подбирается по названию, описание пишется по кнопке
@@ -508,6 +563,7 @@ async function pageEditListing(id) {
     <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
+    ${placeField(l.place, ...PLACE_LISTING)}
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
     <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>${describeBtn()}
@@ -516,10 +572,11 @@ async function pageEditListing(id) {
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
   bindPhotoPicker('ph', 'pf', photos, ME.limits.photos);
   bindHelper(document.getElementById('lf'), () => deal, photos);
+  bindPlace(document.getElementById('lf'));
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, photos } });
+      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/listing/' + id;
     } catch (err) { handleErr(err); }
   };
@@ -531,6 +588,7 @@ async function pageEditRequest(id) {
   const photos = [...(r.photos || [])];
   $app.innerHTML = `<h1>Изменить заявку</h1><form id="rf" class="box">
     <div class="row"><div><label>Какая техника *</label>${catSelect('name="category"', r.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
+    ${placeField(r.place, ...PLACE_REQUEST)}
     <label>Что нужно сделать *</label><textarea name="description" required>${esc(r.description)}</textarea>
     <div class="row"><div><label>Когда</label><input name="date" value="${esc(r.date || '')}" placeholder="Завтра в 9:00"></div><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${r.budget || ''}" placeholder="Необязательно"></div></div>
     <label>Фото места работ (до ${META.requestPhotos})</label>
@@ -538,10 +596,11 @@ async function pageEditRequest(id) {
     <label>Телефон</label><input name="phone" type="tel" value="${esc(r.phone || ME.user.phone)}">
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
+  bindPlace(document.getElementById('rf'));
   document.getElementById('rf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, photos } });
+      await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/profile';
     } catch (err) { handleErr(err); }
   };

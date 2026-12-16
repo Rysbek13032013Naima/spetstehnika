@@ -216,6 +216,11 @@ const CATEGORIES = [
   { id: 'generator', name: 'Генератор', icon: '🔌' },
   { id: 'other', name: 'Другое', icon: '⚙️' },
 ];
+// Центры городов: по ним узнаём город и показываем карту
+const CITY_POINTS = {
+  'Бишкек': [42.8746, 74.5698], 'Ош': [40.514, 72.8161], 'Джалал-Абад': [40.9333, 73], 'Каракол': [42.4907, 78.3936], 'Токмок': [42.8419, 75.3015],
+  'Кара-Балта': [42.8142, 73.8481], 'Нарын': [41.4287, 75.9911], 'Талас': [42.5228, 72.2427], 'Баткен': [40.0626, 70.8194], 'Чолпон-Ата': [42.649, 77.082],
+};
 // Кыргызские названия для поиска («жүк тиегич» = «погрузчик»)
 const KY_FILE = path.join(PUBLIC, 'i18n', 'ky.json');
 const KY_DICT = fs.existsSync(KY_FILE) ? JSON.parse(fs.readFileSync(KY_FILE, 'utf8')).dict : {};
@@ -506,10 +511,20 @@ function track(l, type, req) {
   if (req.user && req.user.id === l.ownerId) return;
   if (!l.stats[type].includes(req.visitor)) { l.stats[type].push(req.visitor); save(); }
 }
+// ---------- Место: адрес словами и точка на карте ----------
+const inKg = (lat, lng) => lat > 39 && lat < 43.5 && lng > 69 && lng < 80.5;
+function readPlace(p) {
+  if (!p || typeof p !== 'object') return null;
+  const address = String(p.address || '').trim().slice(0, 150);
+  const lat = Number(p.lat), lng = Number(p.lng), point = p.lat != null && p.lng != null && inKg(lat, lng);
+  return address || point ? { address, ...(point ? { lat: +lat.toFixed(6), lng: +lng.toFixed(6) } : {}) } : null;
+}
+// Посторонним точку показываем примерно (до ~100 м): по ней не должны находить чей-то дом
+const placeView = (p, exact) => (!p ? null : p.lat == null || exact ? p : { address: p.address, lat: +p.lat.toFixed(3), lng: +p.lng.toFixed(3), approx: true });
 function listingView(l, withStats) {
   const owner = db.users.find((u) => u.id === l.ownerId);
   const { stats, phone, ...rest } = l;
-  return { ...rest, top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
+  return { ...rest, place: placeView(l.place, withStats), top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: isPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
 }
 
 // Контент виден, если автор не забанен и зритель его не заблокировал
@@ -521,7 +536,44 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY }));
+
+// Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
+const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
+const geoCache = new Map();
+let geoNext = 0;
+function nearestCity(lat, lng) {
+  const km = ([a, b]) => Math.hypot((a - lat) * 111, (b - lng) * 111 * Math.cos(lat * Math.PI / 180));
+  const [name, p] = Object.entries(CITY_POINTS).sort((x, y) => km(x[1]) - km(y[1]))[0];
+  return km(p) <= 40 ? name : null;
+}
+async function addressOf(lat, lng, lang) {
+  const key = [lat.toFixed(4), lng.toFixed(4), lang].join();
+  if (geoCache.has(key)) return geoCache.get(key);
+  const wait = Math.max(0, geoNext - now());
+  if (wait > 4000) return ''; // очередь длинная — человек напишет адрес сам
+  geoNext = now() + wait + 1100;
+  if (wait) await new Promise((ok) => setTimeout(ok, wait));
+  const r = await fetch(`${GEO_URL}?format=jsonv2&zoom=18&lat=${lat.toFixed(5)}&lon=${lng.toFixed(5)}&accept-language=${lang === 'ky' ? 'ky,ru' : 'ru'}`,
+    { headers: { 'User-Agent': process.env.GEO_USER_AGENT || 'marketplace-geocoder/1.0' }, signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error('геокодер ответил ' + r.status);
+  const a = (await r.json()).address || {};
+  const town = a.city || a.town || a.village || a.hamlet || a.municipality || a.county || '';
+  const area = a.neighbourhood || a.residential || a.suburb || a.quarter || a.city_district || '';
+  const street = a.road || ''; // номер дома не подставляем: адрес видят все, человек допишет его сам
+  const text = [...new Set([town.replace(/^город /, ''), area, street].filter(Boolean))].join(', ').slice(0, 150);
+  if (geoCache.size > 3000) geoCache.clear();
+  geoCache.set(key, text);
+  return text;
+}
+app.get('/api/geo', requireAuth, async (req, res) => {
+  const lat = Number(req.query.lat), lng = Number(req.query.lng);
+  if (!req.query.lat || !req.query.lng || !inKg(lat, lng)) return res.status(400).json({ error: 'Место за пределами Кыргызстана. Напишите адрес' });
+  const key = 'geo:' + req.user.id;
+  let address = '';
+  if (!waitMs(key, 60)) { hit(key, 60 * 60e3); try { address = await addressOf(lat, lng, req.headers['x-lang'] === 'ky' ? 'ky' : 'ru'); } catch (e) { console.error('[АДРЕС]', e.message); } }
+  res.json({ address, city: nearestCity(lat, lng) });
+});
 
 // --- Авторизация
 function newSession(u) {
@@ -703,7 +755,7 @@ function searchListings(list, q) {
   if (!words.length) return list;
   const docs = list.map((l) => {
     const name = (CATEGORIES.find((c) => c.id === l.category) || {}).name || '';
-    return { l, w: [...new Set(searchWords([l.title, l.description, name, KY_DICT[name], l.city, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    return { l, w: [...new Set(searchWords([l.title, l.description, name, KY_DICT[name], l.city, l.place?.address, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w.includes(q1) || w.includes(cut(q1, RU_END));
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
@@ -835,7 +887,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
     deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone,
-    photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
+    place: readPlace(b.place), photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
   };
   db.listings.push(l); save();
   res.json(listingView(l, true));
@@ -858,7 +910,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
     title, category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
-    photos: mergePhotos(l.photos, b.photos, limits(req.user).photos), updatedAt: now(),
+    place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, limits(req.user).photos), updatedAt: now(),
   });
   save();
   res.json(listingView(l, true));
@@ -950,6 +1002,7 @@ function requestView(r, viewer) {
     myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
     offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: isPro(u), rating: ratingOf(o.userId) }; }) : undefined,
     phone: mine || (viewer && r.offers.some((o) => o.userId === viewer.id)) ? r.phone : undefined,
+    place: placeView(r.place, mine || (viewer && r.offers.some((o) => o.userId === viewer.id))),
   };
 }
 app.get('/api/requests', (req, res) => {
@@ -963,7 +1016,7 @@ app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!CATEGORIES.some((c) => c.id === b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, status: 'open', offers: [], createdAt: now(),
-    photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
+    place: readPlace(b.place), photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   r.expiresAt = requestUntil(r.date, r.createdAt);
   db.requests.push(r); save();
   res.json(requestView(r, req.user));
@@ -983,7 +1036,7 @@ app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
   Object.assign(r, {
     category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0),
     description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone,
-    photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
+    place: readPlace(b.place), photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
   });
   // Правка не продлевает живую заявку, но срок не раньше дня работ; истёкшую снова показываем
   r.expiresAt = isOpen(r) ? Math.max(r.expiresAt, workDayEnd(r.date, now())) : requestUntil(r.date, now());
