@@ -575,6 +575,7 @@ app.get('/api/me', requireAuth, (req, res) => {
     user: publicUser(u), limits: limits(u),
     usage: { listings: db.listings.filter((l) => l.ownerId === u.id && l.active).length, offersToday },
     stats: userStats(u.id), rating: ratingOf(u.id),
+    favorites: u.favorites || [],
     lastPayment: lastPayment && { id: lastPayment.id, status: lastPayment.status, reason: lastPayment.reason || '', amount: lastPayment.amount },
   });
 });
@@ -760,6 +761,32 @@ app.delete('/api/listings/:id', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+// --- Избранное: у вошедшего хранится в аккаунте, у гостя — на его устройстве (приходит списком ids)
+const MAX_FAVORITES = 200;
+const cleanIds = (ids) => [...new Set((Array.isArray(ids) ? ids : []).map(String))].filter((x) => db.listings.some((l) => l.id === x));
+app.get('/api/favorites', (req, res) => {
+  const ids = (req.user ? req.user.favorites || [] : String(req.query.ids || '').split(',').filter(Boolean)).slice(0, MAX_FAVORITES);
+  const vis = visibleFor(req.user);
+  const items = ids.map((x) => db.listings.find((l) => l.id === x)).filter((l) => l && l.active && !l.adminHidden && vis(l.ownerId)).map((l) => listingView(l));
+  res.json({ items, gone: ids.length - items.length });
+});
+// После входа переносим в аккаунт то, что человек сохранил до входа
+app.post('/api/favorites', requireAuth, (req, res) => {
+  req.user.favorites = cleanIds([...(Array.isArray(req.body.ids) ? req.body.ids : []), ...(req.user.favorites || [])]).slice(0, MAX_FAVORITES);
+  save();
+  res.json(req.user.favorites);
+});
+app.post('/api/favorites/:id', requireAuth, (req, res) => {
+  const rest = (req.user.favorites || []).filter((x) => x !== req.params.id);
+  if (req.body.on) {
+    if (!db.listings.some((l) => l.id === req.params.id)) return res.status(404).json({ error: 'Объявление не найдено' });
+    rest.unshift(req.params.id);
+  }
+  req.user.favorites = rest.slice(0, MAX_FAVORITES);
+  save();
+  res.json(req.user.favorites);
+});
+
 // --- Заявки клиентов (как inDriver)
 // ---------- Срок заявки и точная дата ----------
 const REQUEST_DAYS = 14; // сколько дней заявка видна исполнителям
@@ -852,7 +879,7 @@ app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
   const today = new Date().toDateString();
   const used = db.requests.reduce((n, x) => n + x.offers.filter((o) => o.userId === req.user.id && new Date(o.createdAt).toDateString() === today).length, 0);
   if (used >= limits(req.user).offersPerDay) return res.status(402).json({ error: `Бесплатно — ${FREE_LIMITS.offersPerDay} отклика в день. С PRO отклики без ограничений.`, needPro: true });
-  r.offers.push({ id: id(), userId: req.user.id, price: Math.max(0, Number(req.body.price) || 0), comment: String(req.body.comment || '').slice(0, 500), createdAt: now() });
+  r.offers.push({ id: id(), userId: req.user.id, price: Math.max(0, Number(req.body.price) || 0), comment: String(req.body.comment || '').trim().slice(0, 300), createdAt: now() });
   save();
   res.json(requestView(r, req.user));
 });

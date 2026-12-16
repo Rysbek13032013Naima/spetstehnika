@@ -27,9 +27,58 @@ async function api(url, opts = {}) {
   return data;
 }
 const ping = (url, body) => fetch(url, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-Visitor': visitor, ...(token() ? { Authorization: 'Bearer ' + token() } : {}) }, body: JSON.stringify(body) }).catch(() => {});
+// Избранное: до входа лежит на устройстве, после входа — в аккаунте
+const favs = {
+  local() { try { return JSON.parse(localStorage.getItem('favs')) || []; } catch { return []; } },
+  ids() { return ME ? ME.favorites || [] : this.local(); },
+  has(id) { return this.ids().includes(id); },
+  async merge() {
+    const mine = this.local();
+    if (!mine.length) return;
+    try { ME.favorites = await api('/api/favorites', { method: 'POST', body: { ids: mine } }); localStorage.removeItem('favs'); } catch { /* перенесём при следующем входе */ }
+  },
+  async toggle(id) {
+    const on = !this.has(id);
+    if (ME) ME.favorites = await api('/api/favorites/' + id, { method: 'POST', body: { on } });
+    else localStorage.setItem('favs', JSON.stringify(on ? [id, ...this.local()].slice(0, 100) : this.local().filter((x) => x !== id)));
+    return on;
+  },
+};
+const heart = (id) => `<button type="button" class="heart ${favs.has(id) ? 'on' : ''}" data-fav="${id}" aria-label="${favs.has(id) ? 'Убрать из избранного' : 'В избранное'}">${favs.has(id) ? '❤️' : '🤍'}</button>`;
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-fav]');
+  if (!b) return;
+  e.preventDefault();
+  const id = b.dataset.fav;
+  try {
+    const on = await favs.toggle(id);
+    toast(on ? 'Добавлено в избранное' : 'Убрано из избранного');
+    document.querySelectorAll(`[data-fav="${id}"]`).forEach((x) => {
+      x.classList.toggle('on', on); x.setAttribute('aria-label', on ? 'Убрать из избранного' : 'В избранное');
+      if (x.classList.contains('heart')) x.textContent = on ? '❤️' : '🤍'; else x.textContent = on ? '❤️ В избранном' : '🤍 В избранное';
+    });
+    if (location.hash === '#/favorites' && !on) pageFavorites();
+  } catch (err) { toast(err.message); }
+});
+// Поделиться: меню телефона, а где его нет — WhatsApp или копирование ссылки
+async function share(path, text) {
+  const url = location.origin + location.pathname + '#' + path;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Spectehnika.kg', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const m = modal(`<h2 style="margin-top:0">Поделиться</h2><p class="desc" style="margin-top:0">${esc(text)}</p>
+    <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text + '\n' + url)}">Отправить в WhatsApp</a>
+    <input readonly value="${esc(url)}" aria-label="Ссылка" style="margin:12px 0"><button type="button" class="btn ghost" data-copy>Скопировать ссылку</button>`);
+  m.querySelector('[data-copy]').onclick = async () => {
+    const i = m.querySelector('input');
+    try { await navigator.clipboard.writeText(url); } catch { i.select(); if (!document.execCommand('copy')) return toast('Выделите и скопируйте ссылку'); }
+    m.remove(); toast('Ссылка скопирована');
+  };
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-share]'); if (b) share(b.dataset.share, b.dataset.text); });
 async function loadMe() {
   if (!token()) return (ME = null);
-  try { ME = await api('/api/me'); } catch (e) { if (e.status === 401) localStorage.removeItem('token'); ME = null; }
+  try { ME = await api('/api/me'); await favs.merge(); } catch (e) { if (e.status === 401) localStorage.removeItem('token'); ME = null; }
 }
 function handleErr(e) {
   if (e.needPro && IOS_APP) toast('Достигнут лимит бесплатного тарифа');
@@ -174,7 +223,7 @@ function cardHtml(l) {
   const c = cat(l.category);
   const ph = l.photos?.[0] ? `style="background-image:url('${esc(l.photos[0])}')"` : '';
   return `<a class="card ${l.ownerPro ? 'pro' : ''} ${l.top ? 'is-top' : ''}" href="#/listing/${l.id}">
-    <div class="ph" ${ph}>${l.photos?.[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}</div>
+    <div class="ph" ${ph}>${l.photos?.[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
     <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
@@ -186,7 +235,7 @@ function cardHtml(l) {
 const catImg = (id) => `cat/${id || 'all'}.svg`;
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
-    <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button></form>
+    <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a></form>
     <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${c.name.split(" (")[0]}</span></button>`).join('')}</div>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
@@ -213,8 +262,10 @@ async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
   const gal = l.photos.length ? l.photos.map((p) => `<img src="${esc(p)}" alt="">`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt=""></div>`;
+  const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
   const msg = `Здравствуйте! Пишу по объявлению «${l.title}» на Spectehnika.kg`;
   $app.innerHTML = `
+    ${l.active ? '' : '<div class="probar">Объявление снято с публикации. Уточните у владельца, актуально ли оно.</div>'}
     <div class="box">
       <div class="gallery">${gal}</div>
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
@@ -223,6 +274,7 @@ async function pageListing(id) {
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
+    <div class="row" style="margin-bottom:12px"><button type="button" class="btn ghost sm" data-fav="${l.id}">${favs.has(l.id) ? '❤️ В избранном' : '🤍 В избранное'}</button><button type="button" class="btn ghost sm" data-share="/listing/${l.id}" data-text="${esc(l.title + ' — ' + priceText)}">↗️ Поделиться</button></div>
     <a class="box seller" href="#/user/${l.ownerId}">
       <div class="ava">👤</div>
       <div style="flex:1"><b>${esc(l.ownerName)}</b> ${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}<div>${ratingHtml(l.ownerRating)}</div></div>
@@ -240,6 +292,13 @@ async function pageListing(id) {
   };
 }
 
+async function pageFavorites() {
+  const { items, gone } = await api('/api/favorites' + (ME ? '' : '?ids=' + favs.local().join(',')));
+  $app.innerHTML = `<h1>Избранное</h1>
+    ${items.length ? `<div class="grid">${items.map(cardHtml).join('')}</div>` : '<div class="empty"><div>🤍</div>Здесь будет техника, которую вы сохранили.<br>Нажмите на сердечко в объявлении.<br><br><a class="btn sm" href="#/">Смотреть технику</a></div>'}
+    ${gone ? `<p class="muted center">Снято с публикации: ${gone}</p>` : ''}
+    ${!ME && items.length ? '<p class="muted center">Войдите, чтобы избранное сохранилось в аккаунте</p>' : ''}`;
+}
 async function pageUser(id) {
   const u = await api('/api/users/' + id);
   const canReview = ME && ME.user.id !== u.id;
@@ -302,8 +361,8 @@ function reqHtml(r) {
   const c = cat(r.category);
   let action = '';
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
-  else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
-  else action = `<form class="offer-f row" data-id="${r.id}" style="margin-top:10px"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></form>`;
+  else if (r.myOffer) action = `<p class="muted">✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить клиенту</a>` : ''}`;
+  else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b>${c.icon} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
     <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>
@@ -314,7 +373,7 @@ function bindOffers(reload) {
   document.querySelectorAll('.offer-f').forEach((f) => f.onsubmit = async (e) => {
     e.preventDefault();
     if (!ME) return needLogin('#/requests');
-    try { await api(`/api/requests/${f.dataset.id}/offers`, { method: 'POST', body: { price: f.price.value } }); toast('Отклик отправлен! Теперь можно позвонить клиенту'); reload(); await loadMe(); }
+    try { await api(`/api/requests/${f.dataset.id}/offers`, { method: 'POST', body: { price: f.price.value, comment: f.comment.value } }); toast('Отклик отправлен! Теперь можно позвонить клиенту'); reload(); await loadMe(); }
     catch (err) { handleErr(err); }
   });
 }
@@ -495,6 +554,7 @@ async function pageDriver(id) {
         ${d.docsStatus === 'verified' ? '<p class="muted" style="font-size:12px">Документы проверил администратор Spectehnika.kg. Сами фото документов не публикуются.</p>' : ''}` : ''}
       <p class="muted">Анкета от ${date(d.createdAt)} · 👁 ${d.views}</p>${d.mine ? '' : reportBtn('driver', d.id)}
     </div>
+    <button type="button" class="btn ghost sm" style="width:100%;margin-bottom:12px" data-share="/driver/${d.id}" data-text="${esc(d.name + ' — водитель, стаж ' + years(d.experience) + ', ' + d.city)}">↗️ Поделиться</button>
     <a class="box seller" href="#/user/${d.ownerId}"><div class="ava">⭐</div><div style="flex:1"><b>Отзывы о водителе</b><div>${ratingHtml(d.rating)}</div></div><span class="muted">Открыть ›</span></a>
     ${d.mine ? `<div class="box"><b>Статистика анкеты</b>${statsHtml(d.stats)}<a class="btn ghost" href="#/new?t=driver" style="margin-top:10px">✏️ Изменить анкету</a></div>` : ''}
     <div class="sticky-call" id="call"><button class="btn green" id="show">📞 Показать номер</button></div>`;
@@ -707,6 +767,7 @@ async function pageProfile() {
     ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
+    <a class="btn ghost" href="#/favorites">❤️ Избранное</a>
     <h2>Мои объявления</h2>
     <div class="box">${listings.length ? listings.map((l) => `<div class="mylist">
       <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(l.photos[0])}')` : ''}">${l.photos[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}</a>
@@ -729,7 +790,7 @@ async function pageProfile() {
     ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b>${cat(r.category).icon} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
       <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
       ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
-        <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}${o.comment ? ' · ' + esc(o.comment) : ''}</div></div>
+        <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}</div>${o.comment ? `<div class="desc">${esc(o.comment)}</div>` : ''}</div>
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : r.expired ? '' : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
       ${r.expired ? `<div class="probar"><span>Заявка скрыта из списка. Ещё актуально?</span><button class="btn sm" data-renew="${r.id}" style="margin-left:auto">Продлить</button></div>` : r.status === 'open' ? `<p class="muted" style="font-size:13px">Исполнители видят заявку до ${date(r.visibleUntil)}</p>` : ''}
       ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${shortTime(r.vipUntil)}</b></p>` : ''}
@@ -934,11 +995,11 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   try {
-    const pages = { listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
+    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
