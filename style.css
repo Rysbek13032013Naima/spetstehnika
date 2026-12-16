@@ -190,3 +190,5 @@ h3{font-size:15px;margin:14px 0 6px}
 .csel button:focus-visible{outline:2px solid var(--acc)}
 .clist button{display:flex;align-items:center;gap:14px;width:100%;padding:8px 4px;background:none;border:0;border-bottom:1px solid var(--ln);font:inherit;font-size:16px;text-align:left;color:inherit;cursor:pointer}
 .clist button.on{font-weight:700;background:#fffbeb}.clist img{width:64px;height:38px;object-fit:contain;flex:0 0 auto}
+
+.helper{display:flex;align-items:center;gap:14px;margin-top:8px}.linkb{background:none;border:0;padding:8px 0;font:inherit;font-size:14px;color:var(--mut);text-decoration:underline;cursor:pointer}

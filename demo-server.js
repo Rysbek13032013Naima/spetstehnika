@@ -106,7 +106,7 @@ window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",
   express.json = () => (req, res, next) => next();
   express.static = () => (req, res, next) => next();
 
-  const modules = { express, crypto: nodeCrypto, fs, path, './notify': notify, './finik': { ready: () => false, readWebhook: () => null } };
+  const modules = { express, crypto: nodeCrypto, fs, path, './notify': notify, './ai': { ready: () => false }, './finik': { ready: () => false, readWebhook: () => null } };
   window.__demoRequire = (name) => modules[name];
   window.__demoBuffer = Buffer;
   window.__demoProcess = { env: {} };
@@ -148,6 +148,7 @@ window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",
 // Spectehnika.kg — площадка спецтехники (аренда/продажа, заявки как в inDriver, подписка PRO, оплата Mbank QR)
 const notify = require('./notify'); // первым: загружает настройки из .env
 const finik = require('./finik'); // оплата картой банка/QR с автоматическим подтверждением
+const ai = require('./ai'); // описание объявления
 const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -520,7 +521,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready() }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES, cities: CITIES, plans: PLANS, free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY }));
 
 // --- Авторизация
 function newSession(u) {
@@ -715,6 +716,60 @@ function searchListings(list, q) {
   }
   return [];
 }
+// ---------- Помощь с объявлением: техника и описание по названию ----------
+// Порядок важен: сначала точные названия, потом общие. Побеждает слово, которое стоит в названии раньше
+const CAT_HINTS = [
+  ['backhoe', /экскаватор\S* погрузчик|петуш|экскаватор жук тиегич/], ['mini_excavator', /мини ?экскаватор/], ['mini_loader', /мини ?погрузчик|мини жук тиегич|бобк[эе]т|bobcat/],
+  ['manipulator', /(авто)?кран\S* манипулятор|манипулятор/], ['concrete_pump', /(авто)?бетононасос/], ['mixer', /(авто|бетоно)?миксер|бетоно(мешал|воз)/], ['cement', /цементовоз/],
+  ['crane', /автокран| кран/], ['dump', /самосвал/], ['bulldozer', /бульдозер/], ['lift', /(авто)?вышк/], ['grader', /(авто)?грейдер/], ['roller', / каток| катка| катк/],
+  ['paver', /асфальтоуклад/], ['milling', / фрез|дорожн\S* фрез/], ['lowboy', / трал| низкорам/], ['container', /контейнеровоз/], ['tow', /эвакуатор/],
+  ['fuel', /бензовоз|топливозаправ/], ['garbage', /мусоровоз/], ['tank', /(авто)?цистерн|водовоз|ассенизатор/], ['hammer', /гидромолот/], ['grapple', /грейфер/],
+  ['drill', /ямобур/], ['trencher', /траншеекопат/], ['generator', /генератор/], ['excavator', /экскаватор/], ['loader', /погрузчик|жук тиегич/], ['tractor', / трактор/], ['truck', /грузовик|бортов/],
+];
+// Если вид техники не назван, узнаём по модели. Только однозначные: КамАЗ и Howo бывают и самосвалами, и бортовыми
+const MODEL_HINTS = [
+  ['backhoe', / [34] ?[cс][xх] /], ['excavator', / komatsu pc ?\d| pc ?\d{2,3} | zx ?\d{2,3} | hitachi /], ['crane', / ltm ?\d| ивановец /], ['loader', / zl ?\d{2} | lw ?\d{3} /], ['tractor', / мтз | беларус/],
+];
+function guessCategory(title) {
+  const words = searchWords(title), s = ' ' + words.join(' ') + ' ';
+  const first = (hints) => hints.map(([c, re], i) => ({ c, i, at: s.search(re) })).filter((x) => x.at >= 0).sort((a, b) => (a.at + (s[a.at] === ' ')) - (b.at + (s[b.at] === ' ')) || a.i - b.i)[0]?.c;
+  const found = first(CAT_HINTS) || first(MODEL_HINTS);
+  if (found) return found;
+  // Опечатки: «эксковатор»
+  const one = CATEGORIES.filter((c) => c.id !== 'other' && searchWords(c.name).length === 1);
+  for (const w of words) { const c = one.find((x) => similar(w, searchWords(x.name)[0])); if (c) return c.id; }
+  return null;
+}
+const KY_PER = { 'час': 'саатына', 'смена': 'сменасына', 'день': 'күнүнө', 'рейс': 'рейсине', 'м³': '1 м³ үчүн', 'тонна': 'тоннасына' };
+// Описание без ИИ: только то, что человек уже указал
+function plainDescription({ title, deal, city, price, unit, ky }) {
+  const sum = price ? price.toLocaleString('ru-RU').replace(/\s/g, ' ') + ' сом' : '';
+  return ky
+    ? `${title}. ${deal === 'sale' ? 'Сатылат' : 'Ижарага берилет'}, ${city} шаары.${sum ? ` Баасы: ${deal === 'sale' ? '' : KY_PER[unit] + ' '}${sum}.` : ' Баасы келишим боюнча.'} Толук маалыматты телефон аркылуу тактаңыз.`
+    : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
+}
+app.get('/api/guess-category', (req, res) => res.json({ category: guessCategory(String(req.query.title || '').slice(0, 100)) }));
+app.post('/api/describe', requireAuth, async (req, res) => {
+  const b = req.body, u = req.user;
+  const title = String(b.title || '').trim().slice(0, 100).replace(/[.\s]+$/, '');
+  if (!title) return res.status(400).json({ error: 'Сначала укажите название' });
+  const category = CATEGORIES.some((c) => c.id === b.category) ? b.category : guessCategory(title);
+  const f = { title, deal: b.deal === 'sale' ? 'sale' : 'rent', city: CITIES.includes(b.city) ? b.city : CITIES[0], price: Math.max(0, Math.round(Number(b.price)) || 0),
+    unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', ky: req.headers['x-lang'] === 'ky' };
+  const notes = String(b.notes || '').trim().slice(0, 1000);
+  const key = 'ai:' + u.id;
+  // Бесплатный ИИ — только для номеров Кыргызстана: в Европе правила Google требуют платный тариф
+  if (ai.ready() && u.phone.startsWith('+996') && !waitMs(key, 10)) {
+    hit(key, 60 * 60e3);
+    const noPhone = (s) => s.replace(/\+?\d[\d\s()-]{7,}\d/g, '').replace(/\S+@\S+/g, '');
+    const facts = [`Название: ${noPhone(title)}`, category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`,
+      f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
+    try { return res.json({ category, description: await ai.describe(facts, f.ky ? 'ky' : 'ru'), ai: true }); } catch (e) { console.error('[ИИ]', e.message); }
+  }
+  const plain = plainDescription(f);
+  const rest = notes.replace(plain, '').trim();
+  res.json({ category, description: rest ? plain + '\n' + rest : plain, ai: false });
+});
 // Сортировка по цене сравнивает сравнимое: аренда по единицам (час, смена, день…), продажа отдельно, «договорная» в конце
 const PRICE_UNITS = ['час', 'смена', 'день', 'рейс', 'м³', 'тонна'];
 function byPrice(dir) {

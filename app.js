@@ -408,7 +408,7 @@ async function pageNew(params) {
       <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
-      <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>
+      <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>${describeBtn()}
       <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
       <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
@@ -436,6 +436,7 @@ async function pageNew(params) {
     const saveDraft = draft.bind('listing', document.getElementById('lf'), () => ({ deal }));
     document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { setDeal(b.dataset.d); saveDraft(); });
     setDeal(deal);
+    bindHelper(document.getElementById('lf'), () => deal, saveDraft);
     bindPhotoPicker('ph', 'pf', photos, ME.limits.photos, `Максимум ${ME.limits.photos} фото` + (ME.user.pro ? '' : ' (с PRO — 10)'));
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
@@ -457,6 +458,36 @@ async function pageNew(params) {
   }
 }
 // ---------- Редактирование своего объявления и заявки ----------
+// Помощь с объявлением: вид техники подбирается по названию, описание пишется по кнопке
+const describeBtn = () => `<div class="helper"><button type="button" class="btn sm ghost" data-describe>✨ Написать описание</button><button type="button" class="linkb" data-undo hidden>Вернуть мой текст</button></div>${META.ai ? '<p class="muted" style="margin:6px 0 0;font-size:12px">Текст пишет ИИ Google по данным объявления. Телефон ему не передаём.</p>' : ''}`;
+function bindHelper(form, getDeal, changed = () => {}) {
+  let chosen = !!form.category.value, timer; // выбрал сам человек — не меняем
+  form.category.addEventListener('change', () => { chosen = true; });
+  form.title.addEventListener('input', () => {
+    clearTimeout(timer);
+    if (chosen) return;
+    timer = setTimeout(async () => {
+      const r = await api('/api/guess-category?title=' + encodeURIComponent(form.title.value)).catch(() => null);
+      if (r?.category && !chosen) { form.category.value = r.category; changed(); }
+    }, 500);
+  });
+  const btn = form.querySelector('[data-describe]'), undo = form.querySelector('[data-undo]'), area = form.description;
+  let before = '';
+  btn.onclick = async () => {
+    if (!form.title.value.trim()) { toast('Сначала укажите название'); return form.title.focus(); }
+    btn.disabled = true; btn.textContent = 'Пишем…';
+    try {
+      const notes = area.value;
+      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: form.category.value, deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, notes } });
+      before = notes; undo.hidden = !before.trim();
+      area.value = r.description; area.style.height = 'auto'; area.style.height = area.scrollHeight + 4 + 'px';
+      if (r.category && !form.category.value) form.category.value = r.category;
+      changed(); toast('Готово. Проверьте текст и дополните: год, состояние, условия');
+    } catch (e) { handleErr(e); }
+    btn.disabled = false; btn.textContent = '✨ Написать описание';
+  };
+  undo.onclick = () => { area.value = before; undo.hidden = true; changed(); };
+}
 async function pageEditListing(id) {
   if (!ME) return needLogin('#/edit-listing/' + id);
   const l = await api('/api/listings/' + id);
@@ -469,12 +500,13 @@ async function pageEditListing(id) {
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
-    <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>
+    <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>${describeBtn()}
     <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(l.phone || ME.user.phone)}">
     <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;
   document.querySelectorAll('[data-d]').forEach((b) => b.onclick = () => { deal = b.dataset.d; document.querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('unitw').style.display = deal === 'sale' ? 'none' : ''; });
   bindPhotoPicker('ph', 'pf', photos, ME.limits.photos);
+  bindHelper(document.getElementById('lf'), () => deal);
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
