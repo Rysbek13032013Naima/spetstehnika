@@ -193,3 +193,8 @@ h3{font-size:15px;margin:14px 0 6px}
 
 .helper{display:flex;align-items:center;gap:14px;margin-top:8px}.linkb{background:none;border:0;padding:8px 0;font:inherit;font-size:14px;color:var(--mut);text-decoration:underline;cursor:pointer}
 .photos label.add{margin:0}
+/* Порядок фото: стрелки под снимком, первое — главное */
+.photos .pv{width:72px}.photos .pv>img{display:block}
+.photos .main{position:absolute;left:0;top:54px;width:72px;height:18px;line-height:18px;background:var(--acc);color:#111827;font-size:11px;text-align:center;border-radius:0 0 10px 10px}
+.photos .mv{display:flex;align-items:center;font-size:13px;color:var(--mut)}
+.photos .pv .mv button{position:static;flex:1;width:auto;height:36px;line-height:32px;background:none;color:var(--tx);font-size:24px;border-radius:8px}.photos .pv .mv button:disabled{opacity:.25;cursor:default}

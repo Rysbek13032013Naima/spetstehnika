@@ -201,7 +201,8 @@ function bindPhotoPicker(boxId, inputId, photos, max, limitMsg) {
   const box = document.getElementById(boxId);
   const draw = () => {
     box.querySelectorAll('.pv').forEach((x) => x.remove());
-    box.insertAdjacentHTML('afterbegin', photos.map((p, i) => `<div class="pv"><img src="${p}"><button type="button" data-rm="${i}" aria-label="Убрать фото">✕</button></div>`).join(''));
+    box.insertAdjacentHTML('afterbegin', photos.map((p, i) => `<div class="pv"><img src="${p}"><button type="button" data-rm="${i}" aria-label="Убрать фото">✕</button>${photos.length > 1 ? `${i ? '' : '<b class="main">Главное</b>'}<div class="mv"><button type="button" data-mv="${i}" data-to="${i - 1}" aria-label="Фото левее" ${i ? '' : 'disabled'}>‹</button><span>${i + 1}</span><button type="button" data-mv="${i}" data-to="${i + 1}" aria-label="Фото правее" ${i < photos.length - 1 ? '' : 'disabled'}>›</button></div>` : ''}</div>`).join(''));
+    box.querySelectorAll('[data-mv]').forEach((b) => b.onclick = () => { const i = +b.dataset.mv, to = +b.dataset.to; [photos[i], photos[to]] = [photos[to], photos[i]]; draw(); });
     box.querySelectorAll('[data-rm]').forEach((b) => b.onclick = () => { photos.splice(+b.dataset.rm, 1); draw(); });
     box.querySelector('.add').style.display = photos.length >= max ? 'none' : '';
   };
