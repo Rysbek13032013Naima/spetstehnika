@@ -824,9 +824,12 @@ app.delete('/api/reviews/:id', requireAuth, (req, res) => {
 // --- Объявления
 // ---------- Поиск: понимает окончания («экскаваторы»), кыргызские слова и опечатки («эксковатор») ----------
 const searchWords = (s) => String(s || '').toLowerCase().replace(/ё/g, 'е').replace(/ү/g, 'у').replace(/ө/g, 'о').replace(/ң/g, 'н').split(/[^a-zа-я0-9]+/).filter(Boolean);
-const STOP_WORDS = new Set(['в', 'на', 'с', 'и', 'для', 'из', 'по', 'от', 'до', 'за', 'керек', 'жана']);
+const STOP_WORDS = new Set(['в', 'на', 'с', 'и', 'для', 'из', 'по', 'от', 'до', 'за', 'керек', 'жана',
+  'нужен', 'нужна', 'нужно', 'нужны', 'надо', 'ищу', 'найти', 'хочу', 'можно', 'сколько', 'стоит', 'цена', 'срочно', 'издейм', 'издеп', 'жатам', 'бар', 'барбы', 'канча', 'турат', 'баасы', 'мага', 'бизге', 'тез', 'учун']);
 const RU_END = /(ами|ями|ого|ому|ыми|ими|ов|ев|ей|ам|ям|ах|ях|ом|ем|ой|ый|ий|ая|яя|ое|ее|ые|ие|ую|а|я|ы|и|у|ю|е|о|ь|й)$/;
 const KY_END = /(лар|лер|лор|дар|дер|дор|тар|тер|тор)(ды|ди|ду|га|ге|го|ы|и|у)?$/;
+// Кыргызские падежи: «кранды», «экскаваторго», «Бишкекте»
+const KY_CASE = /(нын|нин|нун|дын|дин|дун|тын|тин|тун|дан|ден|дон|тан|тен|тон|ды|ди|ду|ты|ти|ту|ны|ни|ну|га|ге|го|ка|ке|ко|да|де|до|та|те|то)$/;
 const cut = (w, re) => { const s = w.replace(re, ''); return s.length >= 4 ? s : w; };
 // Число правок между словами (пропуск, лишняя, чужая или переставленная буква)
 function typos(a, b) {
@@ -852,14 +855,32 @@ const ALIASES = {
 const LAYOUT = Object.fromEntries([..."qwertyuiop[]asdfghjkl;'zxcvbnm,."].map((c, i) => [c, 'йцукенгшщзхъфывапролджэячсмитьбю'[i]]));
 const LATIN = { shch: 'щ', sh: 'ш', ch: 'ч', zh: 'ж', kh: 'х', ts: 'ц', yu: 'ю', ya: 'я', a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'ж', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', q: 'к', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', w: 'в', x: 'кс', y: 'й', z: 'з' };
 const fromLatin = (s) => s.replace(/shch|sh|ch|zh|kh|ts|yu|ya|[a-z]/g, (x) => LATIN[x]);
+// Люди ищут и по работе: «чуңкур казуу», «вывоз мусора». Первая техника подходит лучше
+const TASKS = [
+  ['яма котлован копать выкопать раскопка чункур казуу каздыруу казып казам', ['excavator', 'mini_excavator', 'backhoe']],
+  ['траншея канава водопровод арык кабель', ['trencher', 'backhoe', 'mini_excavator']],
+  ['песок щебень гравий земля чернозем глина камень кум шагыл топурак таш', ['dump', 'loader']],
+  ['мусор вывоз таштанды акыр', ['garbage', 'dump']], ['снег кар', ['mini_loader', 'loader', 'grader']],
+  ['бетон раствор', ['mixer', 'concrete_pump']], ['фундамент пайдубал', ['excavator', 'mixer']],
+  ['поднять плита плиты перекрытие балка которуу которгуч', ['crane', 'manipulator']], ['высота фасад вывеска бийик бийиктик', ['lift']],
+  ['асфальт дорога жол', ['paver', 'roller', 'grader', 'milling']], ['планировка ровнять выровнять тегиздоо туздоо', ['bulldozer', 'grader', 'mini_loader']],
+  ['утрамбовать уплотнить тыгыздоо', ['roller']], ['вода полив суу септик туалет канализация ажаткана даараткана', ['tank']],
+  ['солярка бензин топливо дизель куйуучу', ['fuel']], ['перевозка груз переезд доставка ташуу кочуу', ['truck', 'manipulator']],
+  ['буксир эвакуация сломалась бузулду', ['tow']], ['свет электричество жарык', ['generator']],
+  ['снос демонтаж ломать бузуу талкалоо', ['hammer', 'excavator']], ['столб забор свая мамы тосмо', ['drill']],
+  ['пахать огород айдоо талаа', ['tractor']], ['металлолом темир бревно жыгач', ['grapple', 'manipulator']],
+];
 // Как слышится: «эксковатор» = «экскаватор», «грэйдер» = «грейдер»
 const sound = (w) => fromLatin(w).replace(/[ьъ]/g, '').replace(/э/g, 'е').replace(/о/g, 'а').replace(/[ый]/g, 'и').replace(/(.)\1+/g, '$1');
 const CAT_WORDS = CATEGORIES.filter((c) => c.id !== 'other').map((c) => {
   const name = searchWords(c.name), ky = searchWords((KY_DICT[c.name] || '') + ' ' + (ALIASES[c.id] || '')).filter((w) => !name.includes(w));
-  return { id: c.id, words: [...name.map((w, i) => ({ w, s: sound(w), rank: i ? 1 : 0 })), ...ky.map((w) => ({ w, s: sound(w), rank: w === searchWords(KY_DICT[c.name])[0] ? 1.5 : 2 }))] };
+  const tasks = TASKS.flatMap(([w, ids]) => (ids.includes(c.id) ? searchWords(w).map((x) => ({ w: x, s: sound(x), rank: 4 + ids.indexOf(c.id) / 10, task: true })) : []));
+  return { id: c.id, words: [...tasks, ...name.map((w, i) => ({ w, s: sound(w), rank: i ? 1 : 0 })), ...ky.map((w) => ({ w, s: sound(w), rank: w === searchWords(KY_DICT[c.name])[0] ? 1.5 : 2 }))] };
 });
+const root = (w) => w.replace(/[аяыиуюоейь]$/, ''); // «яму» = «яма»
 // Чем меньше число, тем ближе слово: до 6 — начало слова, 10 и больше — догадка (опечатка или буквы внутри слова)
 function closeness(q, x) {
+  if (x.task) return q.length < 3 ? 99 : x.w === q || (root(q).length >= 2 && root(q) === root(x.w)) ? x.rank - 5 : x.w.startsWith(q) ? x.rank : sound(q).length >= 3 && x.s.startsWith(sound(q)) ? x.rank + 0.5 : q.length >= 5 && typos(sound(q), x.s) <= 1 ? 12 + x.rank : 99;
   if (x.w.startsWith(q)) return x.rank;
   const s = sound(q);
   if (s.length < 3) return 99;
@@ -872,12 +893,30 @@ function closeness(q, x) {
   return x.s.includes(s) ? Math.min(typo, 13 + x.rank) : typo;
 }
 function rankCats(words) {
-  const all = CAT_WORDS.map((c, i) => ({ id: c.id, i, n: words.reduce((sum, q) => sum + Math.min(...c.words.map((x) => closeness(q, x))), 0) })).filter((c) => c.n < 99).sort((a, b) => a.n - b.n || a.i - b.i);
-  const sure = all.filter((c) => c.n < 10);
+  // Слово с окончанием («кранды», «мусора») сравниваем и без него
+  const row = (w) => CAT_WORDS.map((c) => Math.min(...c.words.map((x) => closeness(w, x))));
+  let rows = words.map((q) => {
+    const own = row(q);
+    if (Math.min(...own) < 8) return own;
+    return [cut(q, KY_CASE), cut(q, KY_END), cut(q, RU_END)].filter((w) => w !== q).map(row).reduce((a, b) => a.map((n, i) => Math.min(n, b[i] + 0.2)), own);
+  });
+  // Город, «аренда» и прочие слова не о технике подсказкам не мешают
+  rows = rows.filter((r) => Math.min(...r) < 99);
+  if (!rows.length) return [];
+  // Лучше, когда подходят все слова; если такой техники нет, хватит и одного
+  const score = (cap) => CAT_WORDS.map((c, i) => ({ id: c.id, i, first: rows[0][i], n: rows.reduce((sum, r) => sum + Math.min(r[i], cap), 0) / rows.length })).filter((c) => c.n < 30).sort((a, b) => a.n - b.n || a.first - b.first || a.i - b.i);
+  let all = score(99);
+  if (!all.length) all = score(30);
+  const sure = all.filter((c) => c.n < 8);
   return (sure.length ? sure : all).map((c) => c.id);
 }
+// «в Бишкеке», «Ошто», «Жалал-Абад» — это город, как бы его ни склоняли
+const CITY_WORDS = CITIES.flatMap(searchWords);
+const cityWord = (w) => { const q = w === 'жалал' ? 'джалал' : w; return CITY_WORDS.find((c) => q === c || (q.startsWith(c) && /^(а|е|у|ом|[дтгкл][аео]|[дт][аео]н|[днт][иыу]н|[дт]ог[иу]|[дт]е[гк]и)$/.test(q.slice(c.length)))); };
+const DEAL_WORDS = /^(аренд|ижара|прока|продаж|прода|купить|куплю|сатуу|сатып|сатыл|алам|услуг|кызмат|техник)/;
 function suggestCats(text) {
-  const raw = String(text || '').toLowerCase().trim().slice(0, 60), words = searchWords(raw).filter((w) => !STOP_WORDS.has(w) || w.length === 1);
+  const raw = String(text || '').toLowerCase().trim().slice(0, 60), every = searchWords(raw).filter((w) => !STOP_WORDS.has(w) || w.length === 1);
+  const words = every.length > 1 ? every.filter((w) => !cityWord(w) && !DEAL_WORDS.test(w)) : every;
   if (words.length) { const found = rankCats(words); if (found.length) return found; }
   if (raw && !/[а-я]/.test(raw)) {
     for (const s of [fromLatin(raw), raw.replace(/./g, (c) => LAYOUT[c] || c)]) { const w = searchWords(s), found = w.length ? rankCats(w) : []; if (found.length) return found; }
@@ -892,6 +931,7 @@ function searchListings(list, q) {
   let words = searchWords(q);
   const main = words.filter((w) => !STOP_WORDS.has(w));
   if (main.length) words = main;
+  words = words.map((w) => cityWord(w) || w);
   if (!words.length) return list;
   const docs = list.map((l) => {
     const name = (CATEGORIES.find((c) => c.id === l.category) || {}).name || '';
@@ -901,16 +941,18 @@ function searchListings(list, q) {
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
   const known = new Set(CATEGORIES.flatMap((c) => searchWords(c.name + ' ' + (KY_DICT[c.name] || ''))).map((w) => cut(w, RU_END)));
   const exact = (q1) => known.has(cut(q1, RU_END));
-  const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && w === cut(q1, KY_END));
+  const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && (w === cut(q1, KY_END) || w === cut(q1, KY_CASE)));
   const start = (q1, w) => hasKy(q1, w) || (!exact(q1) && q1.length >= 2 && w.startsWith(q1));
   const near = (q1, w) => start(q1, w) || (!exact(q1) && similar(q1, w));
-  const guess = new Map(words.map((q1) => [q1, q1.length >= 3 && !exact(q1) ? suggestCats(q1) : []]));
+  const cities = words.filter((w) => CITY_WORDS.includes(w)), rest = words.filter((w) => !cities.includes(w)).join(' ');
+  const guess = rest.length >= 3 ? suggestCats(rest) : [];
   const some = (test) => (q1, d) => d.w.some((w) => test(q1, w));
-  for (const test of [some(has), some(hasKy), some(start), some(near), (q1, d) => some(near)(q1, d) || guess.get(q1).includes(d.l.category)]) {
+  for (const test of [some(has), some(hasKy), some(start), some(near)]) {
     const found = docs.filter((d) => words.every((q1) => test(q1, d)));
     if (found.length) return found.map((d) => d.l);
   }
-  return [];
+  // В тексте такого нет: показываем технику, которая подходит для этой работы
+  return docs.filter((d) => guess.includes(d.l.category) && cities.every((c) => d.w.includes(c))).map((d) => d.l);
 }
 // ---------- Помощь с объявлением: техника и описание по названию ----------
 // Порядок важен: сначала точные названия, потом общие. Побеждает слово, которое стоит в названии раньше

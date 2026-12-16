@@ -254,7 +254,7 @@ const tileName = (c) => c.name.split(' (')[0].replace(/^(Асфальто|Тра
 const CATS_SHORT = 7; // сколько видов техники видно на телефоне до «Показать все»
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
-    <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a><div class="sugg" id="sugg" hidden></div></form>
+    <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Кран, яма, мусор…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a><div class="sugg" id="sugg" hidden></div></form>
     <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${tileName(c)}</span></button>`).join('')}</div>
     <button type="button" class="allcats" id="allcats" aria-expanded="false"></button>
     <div class="filters">
