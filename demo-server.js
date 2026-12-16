@@ -153,7 +153,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 3000;
-const PROD = process.env.NODE_ENV === 'production';
+// Рабочий режим. Если на хостинге забыли NODE_ENV, он включается сам: иначе код сброса пароля показывался бы на экране
+const PROD = process.env.NODE_ENV === 'production' || !!(process.env.STORAGE_DIR || process.env.RAILWAY_ENVIRONMENT || process.env.RENDER);
 
 // ---------- Настройки (через переменные окружения) ----------
 const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
@@ -265,7 +266,8 @@ const passwordError = (pw) => (pw.length < 6 || !/[a-zA-Zа-яА-ЯёЁ]/.test(p
 const normEmail = (e) => String(e || '').trim().toLowerCase();
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 const isPro = (u) => !!u && u.proUntil > now();
-const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone);
+// На рабочем сайте одного номера мало: телефон при регистрации не проверяется. Отметку admin ставит только сервер (ADMIN_PASSWORD, см. ниже)
+const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone) && (!PROD || u.admin === true);
 const limits = (u) => (isPro(u) ? PRO_LIMITS : FREE_LIMITS);
 const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isAdmin(u) });
 
@@ -318,8 +320,8 @@ function addDemoListings(a, b) {
   mk(b, { title: 'Трактор Беларус 1522', category: 'tractor', city: 'Талас', deal: 'sale', price: 1900000, photos: ['belarus-1522.jpg'], description: 'Мощность 150 л.с., после капремонта двигателя.' });
 }
 
-// Демо-данные при первом запуске
-if (!db.users.length) {
+// Демо-данные при первом запуске (на рабочем сайте не создаются)
+if (!db.users.length && !PROD) {
   const demo = { id: id(), name: 'Азамат (демо)', phone: '+996555123456', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: now() + 30 * 864e5 };
   const demo2 = { id: id(), name: 'Бакыт (демо)', phone: '+996700654321', email: '', password: hashPassword('demo123'), createdAt: now(), proUntil: 0 };
   db.users.push(demo, demo2);
@@ -358,6 +360,55 @@ if (!db.demoDrivers) {
 }
 
 db.users.forEach((u) => (u.blocked ||= [])); // и для только что созданных демо-пользователей
+
+// Рабочий сайт: пароль демо-аккаунтов известен всем, поэтому закрываем их и прячем их объявления
+const DEMO_PHONES = ['+996555123456', '+996700654321', '+996777100200', '+996555300400', '+996700500600'];
+if (PROD) {
+  for (const u of db.users.filter((x) => DEMO_PHONES.includes(x.phone) && x.name.endsWith('(демо)') && !x.banned)) {
+    u.banned = true;
+    for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
+    save();
+  }
+}
+
+// Рабочий сайт: аккаунт админа создаёт сервер из ADMIN_PHONES и ADMIN_PASSWORD, зарегистрировать такой номер нельзя.
+// Новый ADMIN_PASSWORD в настройках хостинга меняет пароль; если значение прежнее, пароль, сменённый на сайте, не трогаем.
+function setupAdmins() {
+  const pw = process.env.ADMIN_PASSWORD || '';
+  if (!pw) return db.users.some(isAdmin) ? 'настроен' : 'НЕ настроен (задайте ADMIN_PASSWORD)';
+  if (pw.length < 10 || passwordError(pw)) return 'НЕ настроен: ADMIN_PASSWORD должен быть от 10 символов, с буквами и цифрами';
+  const email = normEmail(process.env.ADMIN_EMAIL);
+  ADMIN_PHONES.filter(Boolean).forEach((phone, i) => {
+    let u = db.users.find((x) => x.phone === phone);
+    if (!u) db.users.push((u = { id: id(), name: 'Администратор', phone, email: '', createdAt: now(), proUntil: 0, blocked: [], agreedAt: now() }));
+    if (!u.admin || !u.adminSeed || !checkPassword(pw, u.adminSeed)) {
+      u.password = u.adminSeed = hashPassword(pw);
+      u.admin = true; u.banned = false;
+      delete db.resets[u.id];
+      for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
+      // Чужой email на занятом номере дал бы восстановить пароль админа, поэтому берём только ADMIN_EMAIL
+      u.email = '';
+    }
+    if (i === 0 && !u.email && validEmail(email) && !db.users.some((x) => x.email === email)) u.email = email;
+  });
+  save();
+  return 'настроен';
+}
+const adminState = PROD ? setupAdmins() : 'режим разработки';
+
+// Ограничение попыток: считаем неудачи в памяти, окно — от первой неудачи
+const hits = new Map();
+function waitMs(key, max) {
+  const h = hits.get(key);
+  if (!h || h.until <= now()) return 0;
+  return h.n >= max ? h.until - now() : 0;
+}
+function hit(key, ms) {
+  if (hits.size > 5000) for (const [k, h] of hits) if (h.until <= now()) hits.delete(k);
+  const h = hits.get(key);
+  if (!h || h.until <= now()) hits.set(key, { n: 1, until: now() + ms }); else h.n++;
+}
+const tooMany = (res, ms) => res.status(429).json({ error: `Слишком много попыток. Попробуйте через ${Math.ceil(ms / 60e3)} мин` });
 
 const mask = (s) => s.includes('@') ? s.replace(/^(.{2}).*(@.*)$/, '$1***$2') : s.slice(0, 4) + ' *** ' + s.slice(-3);
 
@@ -438,8 +489,11 @@ app.post('/api/auth/register', (req, res) => {
   const pe = passwordError(password); if (pe) return res.status(400).json({ error: pe });
   if (req.body.password2 !== undefined && req.body.password2 !== password) return res.status(400).json({ error: 'Пароли не совпадают' });
   if (req.body.agree !== true) return res.status(400).json({ error: 'Примите правила площадки и политику конфиденциальности' });
+  if (PROD && ADMIN_PHONES.includes(phone)) return res.status(400).json({ error: 'Этот номер уже зарегистрирован' });
   if (db.users.some((u) => u.phone === phone)) return res.status(400).json({ error: 'Этот номер уже зарегистрирован' });
   if (email && db.users.some((u) => u.email === email)) return res.status(400).json({ error: 'Этот email уже используется' });
+  const wait = waitMs('reg:' + req.ip, 20); if (wait) return tooMany(res, wait);
+  hit('reg:' + req.ip, 60 * 60e3);
   const u = { id: id(), name, phone, email, password: hashPassword(password), createdAt: now(), proUntil: 0, blocked: [], agreedAt: now() };
   db.users.push(u);
   res.json({ token: newSession(u), user: publicUser(u) });
@@ -447,7 +501,15 @@ app.post('/api/auth/register', (req, res) => {
 app.post('/api/auth/login', (req, res) => {
   const login = String(req.body.phone || '').trim();
   const u = login.includes('@') ? db.users.find((x) => x.email === normEmail(login)) : db.users.find((x) => x.phone === normPhone(login));
-  if (!u || !checkPassword(String(req.body.password || ''), u.password)) return res.status(400).json({ error: 'Неверный телефон или пароль' });
+  // 5 ошибок с одного адреса на аккаунт, 30 ошибок на аккаунт со всех адресов, 100 ошибок с одного адреса — пауза до 15 минут
+  const who = u ? u.id : 'нет:' + login.slice(0, 60), keys = [['in:' + who + ':' + req.ip, 5], ['in:' + who, 30], ['ip:' + req.ip, 100]];
+  const wait = Math.max(...keys.map(([k, max]) => waitMs(k, max)));
+  if (wait) return tooMany(res, wait);
+  if (!u || !checkPassword(String(req.body.password || ''), u.password)) {
+    keys.forEach(([k]) => hit(k, 15 * 60e3));
+    return res.status(400).json({ error: 'Неверный телефон или пароль' });
+  }
+  hits.delete(keys[0][0]);
   if (u.banned) return res.status(403).json({ error: 'Аккаунт заблокирован за нарушение правил площадки' });
   res.json({ token: newSession(u), user: publicUser(u) });
 });
@@ -469,6 +531,9 @@ app.post('/api/auth/forgot', async (req, res) => {
   if (!u.email) return res.status(400).json({ error: 'К этому аккаунту не привязан email. Напишите в поддержку' });
   const prev = db.resets[u.id];
   if (prev && now() - prev.sentAt < 60e3) return res.status(429).json({ error: 'Код уже отправлен. Повторить можно через минуту' });
+  // Не больше 5 кодов в час на аккаунт: иначе код можно подбирать, запрашивая новые
+  const wait = waitMs('code:' + u.id, 5); if (wait) return tooMany(res, wait);
+  hit('code:' + u.id, 60 * 60e3);
   const code = String(crypto.randomInt(100000, 1000000));
   db.resets[u.id] = { hash: sha(code), exp: now() + 15 * 60e3, tries: 0, sentAt: now() };
   save();
@@ -477,7 +542,7 @@ app.post('/api/auth/forgot', async (req, res) => {
   const r = await notify.sendEmail(u.email, ky ? 'Сырсөздү калыбына келтирүү — Spectehnika.kg' : 'Восстановление пароля — Spectehnika.kg', text);
   if (!r.ok) {
     console.error(`[EMAIL не отправлено] ${r.error}`);
-    console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
+    if (!PROD) console.log(`[КОД ВОССТАНОВЛЕНИЯ] ${u.email}: ${code}`);
     if (PROD) { delete db.resets[u.id]; save(); return res.status(500).json({ error: 'Не удалось отправить письмо. Попробуйте позже' }); }
   }
   res.json({ channel: 'email', to: mask(u.email), devCode: r.ok ? undefined : code });
@@ -492,6 +557,7 @@ app.post('/api/auth/reset', (req, res) => {
   const pe = passwordError(pw); if (pe) return res.status(400).json({ error: pe });
   u.password = hashPassword(pw);
   delete db.resets[u.id];
+  for (const k of hits.keys()) if (k.startsWith('in:' + u.id)) hits.delete(k);
   for (const [t, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[t];
   res.json({ token: newSession(u), user: publicUser(u) });
 });
@@ -1089,6 +1155,7 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
 
 app.listen(PORT, () => {
   console.log(`Spectehnika.kg запущен: http://localhost:${PORT}`);
+  console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
   console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает Mbank QR с проверкой админом (см. README)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });
