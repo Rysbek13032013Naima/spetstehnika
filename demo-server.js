@@ -1,4 +1,4 @@
-window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Автоцистерна\":\"Автоцистерна\",\"Бензовоз\":\"Бензин ташуучу\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч (ямобур)\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
+window.__demoKy = "{\"dict\":{\"Экскаватор\":\"Экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Автоцистерна\":\"Автоцистерна\",\"Бензовоз\":\"Бензин ташуучу\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
 // Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
 // Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
 (function () {
@@ -842,7 +842,52 @@ function similar(q, w) {
   const a = cut(q, RU_END), b = cut(w, RU_END);
   return a.length >= 5 && b.length >= 4 && a[0] === b[0] && Math.abs(a.length - b.length) <= 2 && typos(a, b) <= (a.length >= 8 ? 2 : 1);
 }
-// Сначала ищем точно, и только если ничего нет — смягчаем: сперва кыргызские окончания, потом опечатки
+// ---------- Подсказки при вводе: хватает первой буквы, прощаем опечатки, латиницу и забытую раскладку ----------
+// Как ещё называют технику (к официальному и кыргызскому названию)
+const ALIASES = {
+  excavator: 'hitachi komatsu', mini_excavator: 'миниэкскаватор', backhoe: 'jcb джисиби', loader: 'фронтальный', mini_loader: 'минипогрузчик бобкэт bobcat', crane: 'кран', dump: 'камаз howo хово',
+  bulldozer: 'shantui шантуй', manipulator: 'кран', lift: 'вышка люлька', paver: 'укладчик', milling: 'фреза', mixer: 'миксер бетономиксер бетономешалка бетоновоз', concrete_pump: 'насос', truck: 'бортовой камаз фура',
+  lowboy: 'низкорамник тягач', tank: 'цистерна водовоз ассенизатор', fuel: 'топливозаправщик', garbage: 'мусор', tractor: 'мтз беларус', hammer: 'отбойник гидромолоток', drill: 'бур', trencher: 'траншея', generator: 'электростанция',
+};
+const LAYOUT = Object.fromEntries([..."qwertyuiop[]asdfghjkl;'zxcvbnm,."].map((c, i) => [c, 'йцукенгшщзхъфывапролджэячсмитьбю'[i]]));
+const LATIN = { shch: 'щ', sh: 'ш', ch: 'ч', zh: 'ж', kh: 'х', ts: 'ц', yu: 'ю', ya: 'я', a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'ж', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', q: 'к', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', w: 'в', x: 'кс', y: 'й', z: 'з' };
+const fromLatin = (s) => s.replace(/shch|sh|ch|zh|kh|ts|yu|ya|[a-z]/g, (x) => LATIN[x]);
+// Как слышится: «эксковатор» = «экскаватор», «грэйдер» = «грейдер»
+const sound = (w) => fromLatin(w).replace(/[ьъ]/g, '').replace(/э/g, 'е').replace(/о/g, 'а').replace(/[ый]/g, 'и').replace(/(.)\1+/g, '$1');
+const CAT_WORDS = CATEGORIES.filter((c) => c.id !== 'other').map((c) => {
+  const name = searchWords(c.name), ky = searchWords((KY_DICT[c.name] || '') + ' ' + (ALIASES[c.id] || '')).filter((w) => !name.includes(w));
+  return { id: c.id, words: [...name.map((w, i) => ({ w, s: sound(w), rank: i ? 1 : 0 })), ...ky.map((w) => ({ w, s: sound(w), rank: w === searchWords(KY_DICT[c.name])[0] ? 1.5 : 2 }))] };
+});
+// Чем меньше число, тем ближе слово: до 6 — начало слова, 10 и больше — догадка (опечатка или буквы внутри слова)
+function closeness(q, x) {
+  if (x.w.startsWith(q)) return x.rank;
+  const s = sound(q);
+  if (s.length < 3) return 99;
+  if (x.s.startsWith(s)) return 3 + x.rank;
+  const max = s.length >= 7 ? 2 : 1;
+  let best = 99;
+  for (let n = s.length - 1; n <= s.length + 1; n++) if (n >= 2 && n <= x.s.length) best = Math.min(best, typos(s, x.s.slice(0, n)));
+  // Первую гласную путают часто («икскаватор»), согласную — редко
+  const typo = best <= max ? 10 * best + x.rank + (s[0] === x.s[0] || /[аеиуюя]{2}/.test(s[0] + x.s[0]) ? 0 : 5) : 99;
+  return x.s.includes(s) ? Math.min(typo, 13 + x.rank) : typo;
+}
+function rankCats(words) {
+  const all = CAT_WORDS.map((c, i) => ({ id: c.id, i, n: words.reduce((sum, q) => sum + Math.min(...c.words.map((x) => closeness(q, x))), 0) })).filter((c) => c.n < 99).sort((a, b) => a.n - b.n || a.i - b.i);
+  const sure = all.filter((c) => c.n < 10);
+  return (sure.length ? sure : all).map((c) => c.id);
+}
+function suggestCats(text) {
+  const raw = String(text || '').toLowerCase().trim().slice(0, 60), words = searchWords(raw).filter((w) => !STOP_WORDS.has(w) || w.length === 1);
+  if (words.length) { const found = rankCats(words); if (found.length) return found; }
+  if (raw && !/[а-я]/.test(raw)) {
+    for (const s of [fromLatin(raw), raw.replace(/./g, (c) => LAYOUT[c] || c)]) { const w = searchWords(s), found = w.length ? rankCats(w) : []; if (found.length) return found; }
+  }
+  // Две-три буквы с ошибкой: показываем всё на первую букву
+  return words.length === 1 && words[0].length <= 3 ? rankCats([words[0][0]]) : [];
+}
+app.get('/api/suggest', (req, res) => res.json(suggestCats(req.query.q).slice(0, 6)));
+
+// Сначала ищем точно, и только если ничего нет — смягчаем: кыргызские окончания, начало слова, опечатки, вид техники
 function searchListings(list, q) {
   let words = searchWords(q);
   const main = words.filter((w) => !STOP_WORDS.has(w));
@@ -852,13 +897,17 @@ function searchListings(list, q) {
     const name = (CATEGORIES.find((c) => c.id === l.category) || {}).name || '';
     return { l, w: [...new Set(searchWords([l.title, l.description, name, KY_DICT[name], l.city, l.place?.address, l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
-  const has = (q1, w) => w.includes(q1) || w.includes(cut(q1, RU_END));
+  const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
   const known = new Set(CATEGORIES.flatMap((c) => searchWords(c.name + ' ' + (KY_DICT[c.name] || ''))).map((w) => cut(w, RU_END)));
   const exact = (q1) => known.has(cut(q1, RU_END));
-  const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && w.includes(cut(q1, KY_END)));
-  for (const test of [has, hasKy, (q1, w) => hasKy(q1, w) || (!exact(q1) && similar(q1, w))]) {
-    const found = docs.filter((d) => words.every((q1) => d.w.some((w) => test(q1, w))));
+  const hasKy = (q1, w) => has(q1, w) || (!exact(q1) && w === cut(q1, KY_END));
+  const start = (q1, w) => hasKy(q1, w) || (!exact(q1) && q1.length >= 2 && w.startsWith(q1));
+  const near = (q1, w) => start(q1, w) || (!exact(q1) && similar(q1, w));
+  const guess = new Map(words.map((q1) => [q1, q1.length >= 3 && !exact(q1) ? suggestCats(q1) : []]));
+  const some = (test) => (q1, d) => d.w.some((w) => test(q1, w));
+  for (const test of [some(has), some(hasKy), some(start), some(near), (q1, d) => some(near)(q1, d) || guess.get(q1).includes(d.l.category)]) {
+    const found = docs.filter((d) => words.every((q1) => test(q1, d)));
     if (found.length) return found.map((d) => d.l);
   }
   return [];

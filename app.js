@@ -249,10 +249,14 @@ function cardHtml(l) {
 // ---------- Страницы ----------
 // Картинка категории (рисуются в tools/draw-tech.js)
 const catImg = (id) => `cat/${id || 'all'}.svg`;
+// Длинные названия переносим по слогам, а не где попало
+const tileName = (c) => c.name.split(' (')[0].replace(/^(Асфальто|Траншее|Контейнеро)(?=[а-я])/, '$1\u00AD');
+const CATS_SHORT = 7; // сколько видов техники видно на телефоне до «Показать все»
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
-    <form class="search" id="sf"><input id="q" type="search" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a></form>
-    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''} ${/[А-яё]{13}/.test(c.name) ? 'long' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${c.name.split(" (")[0]}</span></button>`).join('')}</div>
+    <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Экскаватор, кран, самосвал…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a><div class="sugg" id="sugg" hidden></div></form>
+    <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${tileName(c)}</span></button>`).join('')}</div>
+    <button type="button" class="allcats" id="allcats" aria-expanded="false"></button>
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
       <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
@@ -265,11 +269,41 @@ async function pageHome() {
     document.getElementById('list').innerHTML = list.length ? list.map(cardHtml).join('')
       : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
   };
-  document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = document.getElementById('q').value; reload(); };
-  document.querySelectorAll('.cat').forEach((ch) => ch.onclick = () => { state.category = ch.dataset.c; document.querySelectorAll('.cat').forEach((x) => x.classList.toggle('on', x === ch)); reload(); });
+  document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = q.value; hideSugg(); q.blur(); reload(); };
+  // На телефоне видны первые виды и выбранный, остальные — по кнопке. На компьютере видны все
+  const tiles = [...document.querySelectorAll('.cat')], all = document.getElementById('allcats');
+  let open = false;
+  const drawCats = () => {
+    const at = tiles.findIndex((x) => x.dataset.c === state.category);
+    tiles.forEach((x, i) => { x.classList.toggle('on', i === at); x.classList.toggle('hid', !open && i !== at && i > (at > CATS_SHORT ? CATS_SHORT - 1 : CATS_SHORT)); });
+    all.textContent = open ? 'Свернуть ▴' : 'Показать все виды техники ▾'; all.setAttribute('aria-expanded', open);
+  };
+  const pickCat = (id) => { state.category = id; open = false; drawCats(); reload(); };
+  all.onclick = () => { open = !open; drawCats(); };
+  tiles.forEach((x) => x.onclick = () => pickCat(x.dataset.c));
+  drawCats();
+  // Подсказки: вид техники уже с первой буквы
+  const q = document.getElementById('q'), sugg = document.getElementById('sugg');
+  let asked = 0, timer;
+  const hideSugg = () => { asked++; clearTimeout(timer); sugg.hidden = true; };
+  const ask = async () => {
+    const n = ++asked, ids = q.value.trim() ? await api('/api/suggest?q=' + encodeURIComponent(q.value)).catch(() => []) : [];
+    if (n !== asked) return;
+    sugg.innerHTML = ids.map((id) => `<button type="button" data-s="${id}"><img src="${catImg(id)}" alt=""><span>${esc(cat(id).name)}</span></button>`).join('');
+    sugg.hidden = !ids.length;
+  };
+  q.oninput = () => { clearTimeout(timer); if (!q.value.trim()) { hideSugg(); if (state.q) { state.q = ''; reload(); } return; } timer = setTimeout(ask, 120); };
+  q.onfocus = () => { if (q.value.trim() && q.value !== state.q) ask(); };
+  document.getElementById('sf').addEventListener('focusout', (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setTimeout(hideSugg, 150); });
+  document.getElementById('sf').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') return hideSugg();
+    if (sugg.hidden || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    const list = [q, ...sugg.children], i = list.indexOf(document.activeElement) + (e.key === 'ArrowDown' ? 1 : -1);
+    e.preventDefault(); list[(i + list.length) % list.length].focus();
+  });
+  sugg.onmousedown = (e) => e.preventDefault(); // иначе Safari закроет список раньше нажатия
+  sugg.onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) { state.q = q.value = ''; hideSugg(); q.blur(); pickCat(b.dataset.s); } };
   ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
-  const box = document.querySelector('.cats'), on = box.querySelector('.cat.on');
-  if (state.category && on) box.scrollLeft = on.offsetLeft - box.offsetLeft - (box.clientWidth - on.offsetWidth) / 2;
   renderInstall();
   await reload();
 }
