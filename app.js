@@ -1516,7 +1516,25 @@ async function route() {
   } catch (e) { if (no === routeNo) $app.innerHTML = `<div class="empty"><div>⚠️</div>${esc(e.message)}</div>`; }
   if (no === routeNo) route.busy = false;
 }
-window.addEventListener('hashchange', route);
+// Новая версия сайта: вкладка могла быть открыта давно. Обновляем её сами, но не когда человек что-то заполняет
+const PAGE_V = document.querySelector('meta[name=version]')?.content || '%';
+let newV = '', typed = false, checkedAt = 0;
+const updateSite = (leaving) => {
+  if (!newV || sessionStorage.getItem('reloaded') === newV) return false;
+  if (Object.values(draft.photos).some((p) => p?.length) || document.querySelector('.modal') || (typed && !leaving)) return false;
+  sessionStorage.setItem('reloaded', newV); location.reload(); return true;
+};
+async function checkVersion() {
+  if (PAGE_V.startsWith('%') || document.hidden || Date.now() - checkedAt < 60e3) return;
+  checkedAt = Date.now();
+  const r = await fetch('/api/version', { cache: 'no-store' }).then((x) => x.json()).catch(() => null);
+  if (r?.v && r.v !== PAGE_V) { newV = r.v; updateSite(false); }
+}
+document.addEventListener('input', () => { typed = true; });
+document.addEventListener('visibilitychange', checkVersion);
+window.addEventListener('pageshow', checkVersion);
+setInterval(checkVersion, 5 * 60e3);
+window.addEventListener('hashchange', () => { if (updateSite(true)) return; typed = false; route(); checkVersion(); });
 // «Назад» к объявлению, открытому по обычному адресу: решётки нет, и hashchange не срабатывает
 window.addEventListener('popstate', () => { if (!location.hash && location.pathname !== '/' && !window.__demoRequire) route(); });
 // Тил которгуч: орусча ↔ кыргызча

@@ -519,7 +519,10 @@ app.get('/i18n/ky.json', (req, res) => {
 // WhatsApp, Telegram и Google не видят адреса с решёткой, поэтому у объявления есть обычный адрес /listing/…
 const escHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const siteUrl = (req) => escHtml(String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, ''));
-const indexHtml = () => fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8');
+// Версия сайта: открытая вкладка сверяет её с сервером и сама обновляется, когда вышла новая
+const VERSION = crypto.createHash('sha1').update(['index.html', 'app.js', 'style.css', 'i18n/ky.json', 'i18n/i18n.js'].map((f) => fs.readFileSync(path.join(PUBLIC, f), 'utf8')).join('\n')).digest('hex').slice(0, 10);
+app.get('/api/version', (req, res) => res.set('Cache-Control', 'no-store').json({ v: VERSION }));
+const indexHtml = () => fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8').replace('%VERSION%', VERSION);
 const home = (req, res) => res.type('html').send(indexHtml().replaceAll('%SITE%', () => siteUrl(req)));
 app.get('/', home);
 app.get('/index.html', home);
