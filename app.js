@@ -3,7 +3,10 @@ const $app = document.getElementById('app');
 let META = null, ME = null;
 const IOS_APP = window.Capacitor?.getPlatform?.() === 'ios';
 // Платные услуги показываем, только когда их есть чем оплатить (сервер: meta.pay), и никогда — в приложении для iPhone
-const canPay = () => !IOS_APP && !!META?.pay;
+// Пока Finik в тестовом режиме, оплату видит только админ (ME.payTest)
+const testPay = () => !!ME?.payTest;
+const canPay = () => !IOS_APP && (!!META?.pay || testPay());
+const testNote = () => testPay() ? '<div class="probar">🧪 Тестовый режим Finik: оплату видите только вы</div>' : '';
 if (IOS_APP) document.documentElement.classList.add('ios-app');
 const state = { q: '', category: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
 
@@ -246,7 +249,7 @@ function topSheet(listingId) {
   bindOffer(m, () => startPay({ listingId, days }, m));
 }
 function proSheet(text) {
-  if (!canPay() || META.promo) return toast(text);
+  if (!canPay() || (META.promo && !testPay())) return toast(text);
   const p = META.plans[0];
   const m = offerSheet('Больше клиентов с <span class="vip">⭐ PRO</span>', text, ['Ваши объявления выше остальных', `Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'], `${money(p.price)} <small>в месяц</small>`, 'Подключить PRO');
   bindOffer(m, () => { m.remove(); location.hash = '#/pro'; });
@@ -1111,7 +1114,7 @@ function resize(file) {
 
 async function pagePro() {
   const pro = ME?.user.pro;
-  if (META.promo) {
+  if (META.promo && !testPay()) {
     $app.innerHTML = `<div class="hero"><h1>🎁 PRO бесплатно для всех</h1><p>Акция на время запуска площадки. Платить и включать ничего не нужно: PRO уже работает у каждого.</p></div>
       <div class="box promo"><ul>${[`Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'].map((t) => `<li><span class="ck">✓</span><span>${t}</span></li>`).join('')}</ul>
         ${!canPay() ? '' : `<div class="cost"><s>${money(META.plans[0].price)}</s> <b>0 сом</b> <small>в месяц</small></div>`}
@@ -1120,13 +1123,13 @@ async function pagePro() {
     return;
   }
   if (!canPay()) return pageNoPay();
-  $app.innerHTML = `
+  $app.innerHTML = `${testNote()}
     <div class="hero"><h1>⭐ Specteh.KG PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
-    ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
+    ${ME?.user.proUntil > Date.now() ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
     <div class="plans">${META.plans.map((p) => `<div class="plan ${p.badge ? 'best' : ''}">${p.badge ? `<span class="badge">${p.badge}</span>` : ''}
       <b>${esc(p.name)}</b><div class="sum">${money(p.price)}</div><div class="muted" style="margin:-8px 0 12px">${Math.round(p.price / p.months)} сом в месяц</div>
       <button class="btn ${p.badge ? '' : 'ghost'}" data-plan="${p.id}">${pro ? 'Продлить' : 'Подключить'}</button></div>`).join('')}</div>
-${META.finik ? '' : '<p class="muted" style="text-align:center">Оплата: перевод в Mbank по номеру</p>'}
+${META.finik || testPay() ? '' : '<p class="muted" style="text-align:center">Оплата: перевод в Mbank по номеру</p>'}
     <h2>Что даёт PRO</h2>
     <div class="box"><table class="compare">
       <tr><td></td><td><b>Бесплатно</b></td><td><b>PRO</b></td></tr>
@@ -1154,6 +1157,7 @@ async function pagePay(id) {
   const top = p.kind === 'top', until = vip || top ? p.until : ME.user.proUntil;
   let body;
   if (p.status === 'paid') body = `<div class="box center"><div style="font-size:56px">✅</div><h1>Оплата подтверждена</h1><p>${vip ? 'Заявка поднята в топ до' : top ? 'Объявление поднято в топ до' : 'PRO активен до'} <b>${until ? shortTime(until) : ''}</b></p><a class="btn" href="${vip ? '#/requests' : top ? '#/listing/' + p.listingId : '#/profile'}">${vip ? 'Посмотреть заявку' : top ? 'Посмотреть объявление' : 'В профиль'}</a></div>`;
+  else if (p.status === 'refunded') body = `<div class="box center"><div style="font-size:56px">↩️</div><h1>Деньги возвращены</h1><p><b>${money(p.refund.amount)}</b></p><p class="muted">Услуга отключена.</p><a class="btn ghost" href="#/profile">В профиль</a></div>`;
   else if (p.status === 'review') body = `<div class="box center"><div style="font-size:56px">⏳</div><h1>Проверяем оплату</h1>
       <p>Код <b class="notr">${esc(p.code)}</b></p><p>Сверяем с поступлением в Mbank — обычно до 30 минут. Страница обновится сама.</p><a class="btn ghost" href="#/profile">В профиль</a></div>`;
   else body = `
@@ -1172,7 +1176,7 @@ async function pagePay(id) {
     <form class="box" id="cf"><label style="margin-top:0">Код (номер) операции из чека или SMS банка</label>
       <input name="code" inputmode="text" autocomplete="one-time-code" placeholder="Например: 123456789" required>
       <br><button class="btn green" style="margin-top:10px">Подтвердить оплату</button></form>`}`;
-  $app.innerHTML = `<h1>Оплата</h1>${body}`;
+  $app.innerHTML = `<h1>Оплата</h1>${p.test ? testNote() : ''}${body}`;
   const fg = document.getElementById('finikGo');
   if (fg) fg.onclick = async () => { fg.disabled = true; try { location.href = (await api(`/api/payments/${id}/finik`, { method: 'POST' })).url; } catch (err) { toast(err.message); fg.disabled = false; } };
   const f = document.getElementById('cf');
@@ -1181,7 +1185,7 @@ async function pagePay(id) {
     try { await api(`/api/payments/${id}/code`, { method: 'POST', body: { code: f.code.value } }); await loadMe(); toast('Код отправлен на проверку'); pagePay(id); } catch (err) { toast(err.message); }
   };
   // Ждём подтверждения: перерисовываем, только когда статус изменился, чтобы не сбить ввод кода
-  if (p.status !== 'paid') {
+  if (!['paid', 'refunded'].includes(p.status)) {
     const wait = async () => {
       if (location.hash !== '#/pay/' + id || !$app.contains(mark)) return;
       const st = await api('/api/payments/' + id).then((x) => x.status, () => p.status);
@@ -1203,6 +1207,7 @@ async function pageProfile() {
       <div>${ratingHtml(ME.rating, true)}</div></div>
       <button class="btn sm ghost" id="logout">Выйти</button></div>
     ${lp && lp.status === 'review' ? `<a class="probar" href="#/pay/${lp.id}">⏳ Оплата ${money(lp.amount)} на проверке</a>` : ''}
+    ${lp?.refund ? `<a class="probar" href="#/pay/${lp.id}"><span>↩️ Вам вернули ${money(lp.refund)}</span></a>` : ''}
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
     ${META.promo ? `<div class="probar"><span>🎁 PRO бесплатно на время запуска</span><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Что входит</a></div>` : u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
@@ -1350,12 +1355,34 @@ function pageReset() {
   step1();
 }
 
+// Возврат: сумму считаем по «Условиям возврата», деньги админ отправляет сам, здесь только отмечает и отключает услугу
+function refundSheet(p) {
+  const { total, left, sum } = p.refundPlan, finik = p.provider === 'finik';
+  const why = [['Клиент передумал', sum], ['Услуга не включилась или не работала', p.amount], ['Клиент заплатил дважды', p.amount]];
+  const m = modal(`<h2 style="margin-top:0">Возврат денег</h2>
+    <p class="muted"><span class="notr">${esc(p.userName)}</span> · ${esc(p.planName)} · ${money(p.amount)}</p>
+    <form id="rff">${why.map(([t, s], i) => `<label class="check"><input type="radio" name="why" value="${i}" ${i ? '' : 'checked'}> <span><span>${t}</span> — <b>${money(s)}</b></span></label>`).join('')}
+      <p class="muted" style="margin:0 0 12px">${left ? `Осталось полных дней: ${left} из ${total}` : 'Полных дней не осталось: если клиент передумал, возвращать нечего'}</p>
+      <label>Сколько вернуть, сом</label><input name="amount" type="number" inputmode="numeric" min="1" max="${p.amount}" step="1" value="${sum || ''}" required>
+      <div class="box" style="margin:12px 0;background:var(--bg)">Сначала верните деньги ${finik ? 'в личном кабинете Finik' : 'переводом в Mbank'}. Код операции: <b class="notr">${esc(p.code)}</b>. Сайт сам деньги не отправляет.</div>
+      <label class="check"><input type="checkbox" required> Деньги клиенту уже возвращены</label>
+      <div class="row"><button type="button" class="btn ghost" data-x>Отмена</button><button class="btn danger">Отключить услугу</button></div></form>`);
+  const f = m.querySelector('#rff');
+  m.querySelector('[data-x]').onclick = () => m.remove();
+  f.querySelectorAll('[name=why]').forEach((r) => r.onchange = () => { f.amount.value = why[r.value][1] || ''; });
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = f.querySelector('.danger'); btn.disabled = true;
+    try { await api(`/api/admin/payments/${p.id}/refund`, { method: 'POST', body: { amount: +f.amount.value, reason: why[f.why.value][0] } }); m.remove(); toast('Возврат отмечен, услуга отключена'); await loadMe(); pageAdmin(); }
+    catch (err) { toast(err.message); btn.disabled = false; }
+  };
+}
 async function pageAdmin() {
   if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
   const [list, drv, reps] = await Promise.all([api('/api/admin/payments'), api('/api/admin/drivers'), api('/api/admin/reports')]);
   const RT = { listing: '🚜 Объявление', request: '📋 Заявка', driver: '👷 Анкета водителя', review: '⭐ Отзыв', user: '👤 Пользователь' };
   const link = (r) => ({ listing: '#/listing/', request: '#/requests', driver: '#/driver/', user: '#/user/', review: '#/user/' }[r.type]) + ({ listing: r.targetId, driver: r.targetId, user: r.targetId }[r.type] || (r.type === 'request' ? '' : r.ownerId));
-  const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено' };
+  const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено', refunded: '↩️ Возвращено' };
   $app.innerHTML = `<h1>Жалобы ${reps.length ? `<span class="badge">${reps.length}</span>` : ''}</h1><p class="muted">Проверяйте жалобы в течение суток — это требование App Store.</p>
     ${reps.length ? reps.map((r) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>${RT[r.type]}</b><span class="muted">${ago(r.createdAt)}</span></div>
       <div class="desc" style="margin:6px 0">${r.exists ? `<a href="${link(r)}" style="text-decoration:underline">${esc(r.title) || '(без текста)'}</a>` : '<span class="muted">Уже удалено</span>'}</div>
@@ -1369,12 +1396,15 @@ async function pageAdmin() {
       ${d.docs.map((x) => `<div class="docrow">${x.image ? `<img class="zoom" src="${esc(x.image)}" alt="">` : '<div class="noimgdoc">📄</div>'}<div class="in"><b>${esc(x.type)}</b><div class="muted">${date(x.at)}</div></div></div>`).join('')}
       <div class="row" style="margin-top:8px"><button class="btn green sm" data-dok="${d.id}">✅ Документы верны</button><button class="btn danger sm" data-dno="${d.id}">Отклонить</button></div></div>`).join('')
       : '<div class="box muted">Нет документов на проверке</div>'}
-    <h1 style="margin-top:24px">Проверка оплат</h1><p class="muted">Сверьте код и сумму с поступлениями в Mbank Бизнес, затем подтвердите.</p>
-    ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><b>${money(p.amount)}</b><span>${st[p.status] || p.status}</span></div>
+    <h1 style="margin-top:24px">Оплаты и возвраты</h1><p class="muted">Оплата через Finik подтверждается сама. Перевод в Mbank сверьте по коду и сумме, затем подтвердите.</p>
+    ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><span><b>${money(p.amount)}</b>${p.testPaid ? ' <span class="tag">🧪 Тест</span>' : ''}</span><span>${st[p.status] || p.status}</span></div>
       <div>${esc(p.userName)} · <a href="tel:${esc(p.userPhone)}">${fmtPhone(p.userPhone)}</a></div>
       <div class="muted">${esc(p.planName)} · комментарий <b>${esc(p.ref)}</b> · ${p.codeAt ? new Date(p.codeAt).toLocaleString('ru-RU') : ''}</div>
       <div style="margin:8px 0">Код оплаты: <b class="ref">${esc(p.code)}</b>${p.activated && p.status === 'review' ? ' <span class="tag">Уже включено (авто)</span>' : ''}</div>
       ${p.reason ? `<div class="muted">Причина: ${esc(p.reason)}</div>` : ''}
+      ${p.refund ? `<div class="muted">Вернули ${money(p.refund.amount)} · ${new Date(p.refund.at).toLocaleString('ru-RU')}</div>` : ''}
+      ${p.doubles.map((d) => d.refundedAt ? `<div class="muted">Повторная оплата ${money(d.amount)} возвращена</div>` : `<div class="probar" style="background:#fef2f2;border-color:#fecaca"><span>Клиент заплатил ещё раз: <b>${money(d.amount)}</b>, код <b class="notr">${esc(d.code)}</b>. Верните эти деньги в кабинете Finik.</span><button class="btn sm ghost" data-dbl="${esc(d.code)}" data-pid="${p.id}">Деньги возвращены</button></div>`).join('')}
+      ${p.status === 'paid' ? `<button class="btn ghost sm" data-refund="${p.id}">↩️ Возврат</button>` : ''}
       ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
   document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = async () => {
     if (b.dataset.act === 'ban' && !confirm('Заблокировать автора? Он не сможет войти, весь его контент скроется.')) return;
@@ -1382,6 +1412,8 @@ async function pageAdmin() {
   });
   document.querySelectorAll('[data-dok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/drivers/${b.dataset.dok}/verify`, { method: 'POST' }); toast('Отметка «Документы проверены» поставлена'); pageAdmin(); });
   document.querySelectorAll('[data-dno]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина (увидит водитель):', 'Документ не читается, загрузите чёткое фото'); if (reason === null) return; await api(`/api/admin/drivers/${b.dataset.dno}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
+  document.querySelectorAll('[data-refund]').forEach((b) => b.onclick = () => refundSheet(list.find((p) => p.id === b.dataset.refund)));
+  document.querySelectorAll('[data-dbl]').forEach((b) => b.onclick = async () => { if (!confirm('Вы уже вернули эти деньги в кабинете Finik?')) return; try { await api(`/api/admin/payments/${b.dataset.pid}/refund`, { method: 'POST', body: { double: b.dataset.dbl } }); toast('Готово'); pageAdmin(); } catch (e) { toast(e.message); } });
   document.querySelectorAll('[data-ok]').forEach((b) => b.onclick = async () => { await api(`/api/admin/payments/${b.dataset.ok}/approve`, { method: 'POST' }); toast('Оплата подтверждена'); pageAdmin(); });
   document.querySelectorAll('[data-no]').forEach((b) => b.onclick = async () => { const reason = prompt('Причина отказа (увидит клиент):', 'Оплата с таким кодом не найдена'); if (reason === null) return; await api(`/api/admin/payments/${b.dataset.no}/reject`, { method: 'POST', body: { reason } }); toast('Отклонено'); pageAdmin(); });
 }

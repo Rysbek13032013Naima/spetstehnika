@@ -642,7 +642,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -839,8 +839,8 @@ app.get('/api/me', requireAuth, (req, res) => {
     user: publicUser(u), limits: limits(u),
     usage: { listings: db.listings.filter((l) => l.ownerId === u.id && l.active).length, offersToday },
     stats: userStats(u.id), rating: ratingOf(u.id),
-    favorites: u.favorites || [],
-    lastPayment: lastPayment && { id: lastPayment.id, status: lastPayment.status, reason: lastPayment.reason || '', amount: lastPayment.amount },
+    favorites: u.favorites || [], payTest: finikTest(u),
+    lastPayment: lastPayment && { id: lastPayment.id, status: lastPayment.status, reason: lastPayment.reason || '', amount: lastPayment.amount, refund: lastPayment.refund?.at > now() - 14 * DAY ? lastPayment.refund.amount : 0 },
   });
 });
 app.post('/api/me', requireAuth, (req, res) => {
@@ -1581,17 +1581,16 @@ const payTitle = (p) => (p.kind === 'vip' ? 'VIP-продвижение заяв
 // Что продвигаем по дням: заявка (VIP) или объявление (ТОП)
 const boostOf = (p) => p.kind === 'vip' ? { item: db.requests.find((x) => x.id === p.requestId), key: 'vipUntil' }
   : p.kind === 'top' ? { item: db.listings.find((x) => x.id === p.listingId), key: 'topUntil' } : null;
+// Где лежит срок услуги: у заявки, объявления или пользователя
+const payTarget = (p) => boostOf(p) || { item: db.users.find((x) => x.id === p.userId), key: 'proUntil' };
 function activatePayment(p) {
   if (p.activated) return;
-  const boost = boostOf(p);
-  if (boost) {
-    if (!boost.item) return;
-    boost.item[boost.key] = Math.max(now(), boost.item[boost.key] || 0) + p.days * 864e5;
-  } else {
-    const u = db.users.find((x) => x.id === p.userId), plan = payPlan(p);
-    if (!u || !plan) return;
-    u.proUntil = addMonths(Math.max(now(), u.proUntil || 0), plan.months);
-  }
+  const { item, key } = payTarget(p), plan = payPlan(p);
+  if (!item || (key === 'proUntil' && !plan)) return;
+  // from и till — срок именно этой оплаты: по нему считаем возврат за оставшиеся дни
+  p.from = Math.max(now(), item[key] || 0);
+  p.till = key === 'proUntil' ? addMonths(p.from, plan.months) : p.from + p.days * DAY;
+  item[key] = p.till;
   p.activated = true;
   save();
 }
@@ -1606,19 +1605,41 @@ function revokePayment(p) {
   }
   p.activated = false;
 }
+// Сколько вернуть за неиспользованное время: полные дни со дня, следующего за обращением (см. «Условия возврата»)
+function refundPlan(p) {
+  if (!p.activated || !p.till) return { total: 0, left: 0, sum: 0 };
+  const total = Math.max(1, Math.round((p.till - p.from) / DAY));
+  const tomorrow = (Math.floor((now() + KG_TIME) / DAY) + 1) * DAY - KG_TIME;
+  const left = p.from > now() ? total : Math.min(total, Math.max(0, Math.floor((p.till - tomorrow) / DAY)));
+  return { total, left, sum: left === total ? p.amount : Math.ceil(p.amount * left / total) };
+}
+// Отключить услугу после возврата. Оплаты, которые шли следом, сдвигаются ближе, чтобы их дни не пропали
+function endService(p) {
+  if (!p.activated || !p.till) return revokePayment(p);
+  const { item, key } = payTarget(p);
+  const cut = p.till - Math.max(now(), p.from);
+  if (item && cut > 0) {
+    item[key] -= cut;
+    db.payments.filter((x) => x !== p && x.activated && x.from >= p.till && payTarget(x).item === item).forEach((x) => { x.from -= cut; x.till -= cut; });
+  }
+  p.activated = false;
+}
 const mbankInfo = () => (MBANK.phone ? { phone: MBANK.phone, name: MBANK.name } : null);
 // Платные услуги видны, только когда их есть чем оплатить: подключён Finik или включён перевод в Mbank
-const payOn = () => finik.ready() || !!MBANK.phone;
+// Пока Finik в тестовом режиме (FINIK_ENV не production), его оплату видит только админ: иначе любой получил бы PRO или ТОП за тестовые деньги
+const finikTest = (u) => finik.ready() && !finik.live && isAdmin(u);
+const finikFor = (u) => finik.ready() && (finik.live || isAdmin(u));
+const payOn = (u) => finikFor(u) || !!MBANK.phone;
 const PAY_OFF = 'Оплата сейчас отключена. Пользоваться площадкой можно бесплатно';
-const paymentView = (p, boost = boostOf(p)) => ({
+const paymentView = (p, boost = boostOf(p), payer = db.users.find((x) => x.id === p.userId)) => ({
   id: p.id, ref: p.ref, kind: p.kind || 'pro', amount: p.amount, planName: payTitle(p), status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt,
   days: p.days, listingId: p.listingId, until: boost?.item?.[boost.key],
   about: String(boost?.item?.title || boost?.item?.description || '').slice(0, 120),
-  provider: p.provider, finik: finik.ready(), mbank: mbankInfo(),
+  provider: p.provider, finik: finikFor(payer), test: finikTest(payer), refund: p.refund && { amount: p.refund.amount, at: p.refund.at }, mbank: mbankInfo(),
 });
 
 app.post('/api/payments/create', requireAuth, (req, res) => {
-  if (!payOn()) return res.status(400).json({ error: PAY_OFF });
+  if (!payOn(req.user)) return res.status(400).json({ error: PAY_OFF });
   const { planId, requestId, listingId } = req.body;
   let fields;
   if (listingId) {
@@ -1636,7 +1657,7 @@ app.post('/api/payments/create', requireAuth, (req, res) => {
   } else {
     const plan = PLANS.find((x) => x.id === planId);
     if (!plan) return res.status(400).json({ error: 'Тариф не найден' });
-    if (promoOn()) return res.status(400).json({ error: 'Сейчас PRO бесплатный для всех, платить не нужно' });
+    if (promoOn() && !finikTest(req.user)) return res.status(400).json({ error: 'Сейчас PRO бесплатный для всех, платить не нужно' });
     fields = { kind: 'pro', planId: plan.id, amount: plan.price };
   }
   // Незавершённый платёж за то же самое не плодим
@@ -1656,9 +1677,9 @@ app.get('/api/payments/:id', requireAuth, (req, res) => {
 app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
   const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
   if (!p) return res.status(404).json({ error: 'Платёж не найден' });
-  if (p.status === 'paid') return res.status(400).json({ error: 'Уже оплачено' });
-  if (!finik.ready()) return res.status(400).json({ error: 'Оплата через банк пока не подключена' });
-  if (p.finikUrl && now() - p.finikAt < 15 * 60e3) return res.json({ url: p.finikUrl });
+  if (['paid', 'refunded'].includes(p.status)) return res.status(400).json({ error: 'Уже оплачено' });
+  if (!finikFor(req.user)) return res.status(400).json({ error: 'Оплата через банк пока не подключена' });
+  if (p.finikUrl && p.finikLive === finik.live && now() - p.finikAt < 15 * 60e3) return res.json({ url: p.finikUrl });
   const paymentId = crypto.randomUUID();
   try {
     const url = await finik.createPayment({
@@ -1666,7 +1687,7 @@ app.post('/api/payments/:id/finik', requireAuth, async (req, res) => {
       title: 'Specteh.KG ' + (p.kind || 'pro').toUpperCase(), description: `${payTitle(p)} (${p.ref})`,
     });
     // Прежние номера храним: клиент мог оплатить по старой ссылке
-    Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now() });
+    Object.assign(p, { finikIds: [...(p.finikIds || []), paymentId], finikUrl: url, finikAt: now(), finikLive: finik.live });
     save();
     res.json({ url });
   } catch (e) {
@@ -1681,11 +1702,18 @@ app.post('/api/finik/webhook', (req, res) => {
   const p = w.succeeded && db.payments.find((x) => x.finikIds?.includes(w.paymentId));
   if (!p) { console.error('[Finik] неизвестный платёж', w.paymentId); return res.json({ ok: true }); }
   if (w.amount < p.amount) { console.error(`[Finik] сумма ${w.amount} меньше ${p.amount}, платёж ${p.ref}`); return res.json({ ok: true }); }
-  if (p.status !== 'paid') {
+  // Тестовые деньги услугу обычному человеку не включают
+  if (!finik.live && !isAdmin(db.users.find((x) => x.id === p.userId))) { console.error(`[Finik] тестовая оплата ${p.ref} не от админа`); return res.json({ ok: true }); }
+  if (!['paid', 'refunded'].includes(p.status)) {
     activatePayment(p);
-    Object.assign(p, { status: 'paid', provider: 'finik', code: w.transactionId, paidAt: now(), codeAt: now(), reason: '' });
+    Object.assign(p, { status: 'paid', provider: 'finik', test: !finik.live, code: w.transactionId, paidAt: now(), codeAt: now(), reason: '' });
     save();
-  } else if (p.code !== w.transactionId) console.error(`[Finik] повторная оплата ${p.ref}, операция ${w.transactionId}: верните деньги клиенту`);
+  } else if (p.code !== w.transactionId && !p.doubles?.some((x) => x.code === w.transactionId)) {
+    // Заплатили за одно и то же ещё раз: админ увидит это в списке оплат и вернёт деньги
+    p.doubles = [...(p.doubles || []), { code: w.transactionId, amount: w.amount, at: now() }];
+    save();
+    console.error(`[Finik] повторная оплата ${p.ref}, операция ${w.transactionId}: верните деньги клиенту`);
+  }
   res.json({ ok: true });
 });
 app.post('/api/payments/:id/code', requireAuth, (req, res) => {
@@ -1768,7 +1796,7 @@ app.post('/api/admin/tariff', requireAdmin, (req, res) => {
 });
 app.get('/api/admin/payments', requireAdmin, (req, res) => {
   const list = db.payments.filter((p) => p.status !== 'awaiting').sort((a, b) => (a.status === 'review' ? 0 : 1) - (b.status === 'review' ? 0 : 1) || b.createdAt - a.createdAt).slice(0, 100)
-    .map((p) => { const u = db.users.find((x) => x.id === p.userId); return { ...paymentView(p), activated: !!p.activated, userName: u?.name, userPhone: u?.phone, codeAt: p.codeAt }; });
+    .map((p) => { const u = db.users.find((x) => x.id === p.userId); return { ...paymentView(p), activated: !!p.activated, userName: u?.name || 'Аккаунт удалён', userPhone: u?.phone || '', codeAt: p.codeAt, testPaid: !!p.test, doubles: p.doubles || [], refundPlan: p.status === 'paid' ? refundPlan(p) : null }; });
   res.json(list);
 });
 // --- Админ: проверка документов водителей
@@ -1801,10 +1829,29 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
   res.json({ ok: true });
 });
 
+// Возврат: деньги админ отправляет сам в кабинете Finik, здесь отмечает это и отключает услугу
+app.post('/api/admin/payments/:id/refund', requireAdmin, (req, res) => {
+  const p = db.payments.find((x) => x.id === req.params.id);
+  if (!p) return res.status(404).json({ error: 'Не найдено' });
+  if (req.body.double) {
+    const d = p.doubles?.find((x) => x.code === req.body.double && !x.refundedAt);
+    if (!d) return res.status(400).json({ error: 'Этот возврат уже отмечен' });
+    d.refundedAt = now(); save();
+    return res.json({ ok: true });
+  }
+  if (p.status !== 'paid') return res.status(400).json({ error: 'Вернуть можно только подтверждённую оплату' });
+  const amount = Number(req.body.amount);
+  if (!Number.isInteger(amount) || amount < 1 || amount > p.amount) return res.status(400).json({ error: `Сумма возврата: от 1 до ${p.amount} сом` });
+  endService(p);
+  Object.assign(p, { status: 'refunded', refund: { amount, reason: String(req.body.reason || '').slice(0, 200), at: now() } });
+  save();
+  res.json({ ok: true });
+});
+
 app.listen(PORT, () => {
   console.log(`Specteh.KG запущен: http://localhost:${PORT}`);
   console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
-  console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : MBANK.phone ? 'НЕ подключена, работает перевод в Mbank с проверкой админом (см. README)' : 'НЕ подключена, платные услуги скрыты'}`);
+  console.log(`Оплата Finik: ${finik.ready() ? (finik.live ? 'подключена' : 'ТЕСТОВЫЙ режим, видит только админ') : MBANK.phone ? 'НЕ подключена, работает перевод в Mbank с проверкой админом (см. README)' : 'НЕ подключена, платные услуги скрыты'}`);
   console.log(`SMS для входа: ${notify.smsReady() ? 'настроены' : 'НЕ настроены (SMS_LOGIN, SMS_PASSWORD, SMS_SENDER в .env)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });
