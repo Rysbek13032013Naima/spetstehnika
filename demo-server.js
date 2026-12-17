@@ -162,10 +162,10 @@ const PROD = process.env.NODE_ENV === 'production' || !!(process.env.STORAGE_DIR
 const normPhone = (p) => { let s = String(p || '').replace(/[^\d]/g, ''); if (s === '996') return ''; if (s.length === 9) s = '996' + s; if (s.startsWith('0') && s.length === 10) s = '996' + s.slice(1); return s ? '+' + s : ''; };
 // На сервере (production) демо-аккаунт не может быть админом — только ваш номер
 const ADMIN_PHONES = (process.env.ADMIN_PHONES || (PROD ? '+996709695228' : '+996709695228,+996000000001')).split(',').map(normPhone);
-// Mbank: перевод по номеру, пока не подключён Finik
+// Mbank: перевод по номеру с проверкой админом. Выключен, пока не задан MBANK_PHONE
 const MBANK = {
-  phone: process.env.MBANK_PHONE || '+996 709 695 228',
-  name: process.env.MBANK_NAME || 'Рысбек Ы.',
+  phone: process.env.MBANK_PHONE || '',
+  name: process.env.MBANK_NAME || '',
   autoApprove: process.env.MBANK_AUTO_APPROVE === '1', // включать PRO сразу после ввода кода, админ проверяет позже
 };
 
@@ -634,7 +634,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finik.ready(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -1591,7 +1591,10 @@ function revokePayment(p) {
   }
   p.activated = false;
 }
-const mbankInfo = () => ({ ...MBANK, autoApprove: undefined });
+const mbankInfo = () => (MBANK.phone ? { phone: MBANK.phone, name: MBANK.name } : null);
+// Платные услуги видны, только когда их есть чем оплатить: подключён Finik или включён перевод в Mbank
+const payOn = () => finik.ready() || !!MBANK.phone;
+const PAY_OFF = 'Оплата сейчас отключена. Пользоваться площадкой можно бесплатно';
 const paymentView = (p, boost = boostOf(p)) => ({
   id: p.id, ref: p.ref, kind: p.kind || 'pro', amount: p.amount, planName: payTitle(p), status: p.status, code: p.code || '', reason: p.reason || '', createdAt: p.createdAt,
   days: p.days, listingId: p.listingId, until: boost?.item?.[boost.key],
@@ -1600,6 +1603,7 @@ const paymentView = (p, boost = boostOf(p)) => ({
 });
 
 app.post('/api/payments/create', requireAuth, (req, res) => {
+  if (!payOn()) return res.status(400).json({ error: PAY_OFF });
   const { planId, requestId, listingId } = req.body;
   let fields;
   if (listingId) {
@@ -1670,6 +1674,7 @@ app.post('/api/finik/webhook', (req, res) => {
   res.json({ ok: true });
 });
 app.post('/api/payments/:id/code', requireAuth, (req, res) => {
+  if (!MBANK.phone) return res.status(400).json({ error: PAY_OFF });
   const p = db.payments.find((x) => x.id === req.params.id && x.userId === req.user.id);
   if (!p) return res.status(404).json({ error: 'Платёж не найден' });
   if (!['awaiting', 'rejected'].includes(p.status)) return res.status(400).json({ error: 'Код уже отправлен' });
@@ -1784,7 +1789,7 @@ app.post('/api/admin/payments/:id/reject', requireAdmin, (req, res) => {
 app.listen(PORT, () => {
   console.log(`Specteh.KG запущен: http://localhost:${PORT}`);
   console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
-  console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : 'НЕ подключена, работает перевод в Mbank с проверкой админом (см. README)'}`);
+  console.log(`Оплата Finik: ${finik.ready() ? 'подключена' : MBANK.phone ? 'НЕ подключена, работает перевод в Mbank с проверкой админом (см. README)' : 'НЕ подключена, платные услуги скрыты'}`);
   console.log(`SMS для входа: ${notify.smsReady() ? 'настроены' : 'НЕ настроены (SMS_LOGIN, SMS_PASSWORD, SMS_SENDER в .env)'}`);
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });

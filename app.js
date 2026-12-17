@@ -2,6 +2,8 @@
 const $app = document.getElementById('app');
 let META = null, ME = null;
 const IOS_APP = window.Capacitor?.getPlatform?.() === 'ios';
+// Платные услуги показываем, только когда их есть чем оплатить (сервер: meta.pay), и никогда — в приложении для iPhone
+const canPay = () => !IOS_APP && !!META?.pay;
 if (IOS_APP) document.documentElement.classList.add('ios-app');
 const state = { q: '', category: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
 
@@ -218,7 +220,7 @@ const startPay = async (body, m) => {
   try { const r = await api('/api/payments/create', { method: 'POST', body }); m?.remove(); location.hash = '#/pay/' + r.paymentId; } catch (e) { toast(e.message); }
 };
 function vipSheet(requestId) {
-  if (IOS_APP) return;
+  if (!canPay()) return;
   const v = META.vip;
   const m = offerSheet('Хотите быстрее? Оформите <span class="vip">👑 VIP</span>', '', ['Заявка — в самом верху списка', 'Золотая рамка и значок VIP', `Действует дней: ${v.days}`, 'Для срочных работ'], money(v.price), `Поднять в топ — ${money(v.price)}`);
   bindOffer(m, () => startPay({ requestId }, m));
@@ -226,7 +228,7 @@ function vipSheet(requestId) {
 // ТОП для объявления: владелец сам выбирает, на сколько дней
 const daysText = (n) => `${n} ${n === 1 ? 'день' : n === 3 ? 'дня' : 'дней'}`;
 function topSheet(listingId) {
-  if (IOS_APP) return;
+  if (!canPay()) return;
   const { price, options } = META.top;
   let days = options[0];
   const m = offerSheet('Поднимите объявление в <span class="vip">🔥 ТОП</span>', '', ['Объявление — в самом верху каталога', 'Значок ТОП и яркая рамка', 'Платите только за выбранные дни'], `${money(price)} <small>в день</small>`, '');
@@ -241,7 +243,7 @@ function topSheet(listingId) {
   bindOffer(m, () => startPay({ listingId, days }, m));
 }
 function proSheet(text) {
-  if (IOS_APP || META.promo) return toast(text);
+  if (!canPay() || META.promo) return toast(text);
   const p = META.plans[0];
   const m = offerSheet('Больше клиентов с <span class="vip">⭐ PRO</span>', text, ['Ваши объявления выше остальных', `Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'], `${money(p.price)} <small>в месяц</small>`, 'Подключить PRO');
   bindOffer(m, () => { m.remove(); location.hash = '#/pro'; });
@@ -408,7 +410,7 @@ async function pageListing(id) {
       <div class="ava">👤</div>
       <div style="flex:1"><b>${esc(l.ownerName)}</b> ${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}<div>${ratingHtml(l.ownerRating)}</div></div>
       <span class="muted">Отзывы ›</span></a>
-    ${l.stats && l.active && !IOS_APP ? `<div class="box">${topInfo(l)}<button type="button" class="btn gold" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
+    ${l.stats && l.active && canPay() ? `<div class="box">${topInfo(l)}<button type="button" class="btn gold" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
     ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}<a class="btn ghost" href="#/edit-listing/${l.id}" style="margin-top:10px">✏️ Изменить объявление</a></div>` : ''}
     ${callBar}`;
   bindCall('/api/listings/' + l.id, msg);
@@ -519,7 +521,7 @@ async function pageNew(params) {
   if (t === 'driver') return pageDriverForm(html, city);
   if (t === 'listing') {
     const left = ME.limits.listings - ME.usage.listings;
-    if (!ME.user.pro && !IOS_APP) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
+    if (!ME.user.pro && canPay()) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
     html += `<form id="lf" class="box">
       <div class="seg" style="margin:0"><button type="button" data-d="rent" class="on">Сдаю в аренду</button><button type="button" data-d="sale">Продаю</button></div>
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
@@ -532,7 +534,7 @@ async function pageNew(params) {
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>${describeBtn()}
       <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
       <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
-      ${left <= 0 ? `<p class="muted">Лимит объявлений исчерпан.${IOS_APP ? '' : ' <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или'} Снимите старое объявление в профиле.</p>` : ''}
+      ${left <= 0 ? `<p class="muted">Лимит объявлений исчерпан.${!canPay() ? '' : ' <a href="#/pro" style="color:var(--acc2)">Подключите PRO</a> или'} Снимите старое объявление в профиле.</p>` : ''}
     </form>`;
   } else {
     html += `<form id="rf" class="box">
@@ -1087,11 +1089,12 @@ async function pagePro() {
   if (META.promo) {
     $app.innerHTML = `<div class="hero"><h1>🎁 PRO бесплатно для всех</h1><p>Акция на время запуска площадки. Платить и включать ничего не нужно: PRO уже работает у каждого.</p></div>
       <div class="box promo"><ul>${[`Активных объявлений: до ${META.pro.listings}`, `Фото в объявлении: до ${META.pro.photos}`, 'Отклики на заявки без ограничений'].map((t) => `<li><span class="ck">✓</span><span>${t}</span></li>`).join('')}</ul>
-        ${IOS_APP ? '' : `<div class="cost"><s>${money(META.plans[0].price)}</s> <b>0 сом</b> <small>в месяц</small></div>`}
+        ${!canPay() ? '' : `<div class="cost"><s>${money(META.plans[0].price)}</s> <b>0 сом</b> <small>в месяц</small></div>`}
         <a class="btn" href="#/new?t=listing">Подать объявление</a></div>
       <p class="muted">Когда акция закончится, PRO станет платным. Деньги сами не спишутся, а размещённые объявления останутся.</p>`;
     return;
   }
+  if (!canPay()) return pageNoPay();
   $app.innerHTML = `
     <div class="hero"><h1>⭐ Specteh.KG PRO</h1><p>Больше клиентов для владельцев техники: ваши объявления выше всех, безлимитные отклики на заявки.</p>
     ${pro ? `<b>PRO активен до ${date(ME.user.proUntil)}</b>` : ''}</div>
@@ -1121,6 +1124,7 @@ async function pagePay(id) {
   if (!ME) return void needLogin('#/pay/' + id, true);
   const p = await api('/api/payments/' + id);
   const m = p.mbank;
+  if (!canPay() && ['awaiting', 'rejected'].includes(p.status)) return pageNoPay();
   const vip = p.kind === 'vip';
   const top = p.kind === 'top', until = vip || top ? p.until : ME.user.proUntil;
   let body;
@@ -1186,7 +1190,7 @@ async function pageProfile() {
       <a class="th" href="#/listing/${l.id}" style="${l.photos[0] ? `background-image:url('${esc(small(l.photos[0]))}')` : ''}">${l.photos[0] ? '' : `<img class="cimg" src="${catImg(l.category)}" alt="">`}</a>
       <div class="in"><div class="ttl">${esc(l.title)}</div><div class="muted">${l.active ? '🟢 Активно' : '⚪ Снято'}</div>
         <div class="muted" style="font-size:12px">👁 ${l.stats.view} · 📱 ${l.stats.phone} · 📞 ${l.stats.call} · 💬 ${l.stats.wa}</div></div>
-      ${l.active && !IOS_APP ? `<div style="flex:1 0 100%">${topInfo(l)}<button type="button" class="btn gold sm" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
+      ${l.active && canPay() ? `<div style="flex:1 0 100%">${topInfo(l)}<button type="button" class="btn gold sm" data-top="${l.id}">${l.top ? '🔥 Продлить ТОП' : '🔥 Поднять в топ'}</button></div>` : ''}
       <div class="acts"><a class="btn sm ghost" href="#/edit-listing/${l.id}" aria-label="Изменить">✏️</a>
       <button class="btn sm ghost" data-toggle="${l.id}">${l.active ? 'Снять' : 'Вернуть'}</button>
       <button class="btn sm danger" data-del="${l.id}">✕</button></div></div>`).join('') : '<div class="muted">Нет объявлений. <a href="#/new?t=listing" style="color:var(--acc2)">Подать</a></div>'}</div>
@@ -1207,7 +1211,7 @@ async function pageProfile() {
         <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : r.expired ? '' : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
       ${r.expired ? `<div class="probar"><span>Заявка скрыта из списка. Ещё актуально?</span><button class="btn sm" data-renew="${r.id}" style="margin-left:auto">Продлить</button></div>` : r.status === 'open' ? `<p class="muted" style="font-size:13px">Исполнители видят заявку до ${date(r.visibleUntil)}</p>` : ''}
       ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${shortTime(r.vipUntil)}</b></p>` : ''}
-      ${r.status === 'open' && !r.expired && !IOS_APP ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
+      ${r.status === 'open' && !r.expired && canPay() ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
       ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
     <h2>Настройки</h2>
     ${u.hasPassword ? `<form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
@@ -1474,7 +1478,7 @@ function renderInstall() {
 // В демо service worker отключён
 
 // В приложении для iPhone оплата не показывается (правила App Store)
-function pageNoPay() { $app.innerHTML = '<div class="empty"><div>⭐</div>Этот раздел недоступен в приложении для iPhone.<br><br><a class="btn sm" href="#/">На главную</a></div>'; }
+function pageNoPay() { $app.innerHTML = `<div class="empty"><div>⭐</div>${IOS_APP ? 'Этот раздел недоступен в приложении для iPhone.' : 'Оплата сейчас отключена. Пользоваться площадкой можно бесплатно'}<br><br><a class="btn sm" href="#/">На главную</a></div>`; }
 
 // ---------- Роутер ----------
 // Возврат «Назад» — на то же место страницы: позицию помним для каждого шага истории
