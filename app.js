@@ -392,13 +392,13 @@ async function pageHome() {
 async function pageListing(id) {
   const l = await api('/api/listings/' + id);
   const c = cat(l.category);
-  const gal = l.photos.length ? l.photos.map((p, i) => `<img src="${esc(p)}" alt="${esc(l.title)}${i ? ', ' + (i + 1) : ''}"${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}"></div>`;
+  const gal = l.photos.length ? l.photos.map((p, i) => `<img class="zoom" src="${esc(p)}" alt="${esc(l.title)}${i ? ', ' + (i + 1) : ''}"${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}"></div>`;
   const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
   const msg = WA_TEXT.listing(l.title);
   $app.innerHTML = `
     ${l.active ? '' : '<div class="probar">Объявление снято с публикации. Уточните у владельца, актуально ли оно.</div>'}
     <div class="box">
-      <div class="gallery">${gal}</div>
+      <div class="gallery">${gal}</div>${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(small(p))}" alt=""></button>`).join('')}</div>` : ''}
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
       <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${tonsTag(l)}</p>${placeHtml(l.place)}
@@ -414,6 +414,22 @@ async function pageListing(id) {
     ${l.stats ? `<div class="box"><b>Статистика объявления</b>${statsHtml(l.stats)}<a class="btn ghost" href="#/edit-listing/${l.id}" style="margin-top:10px">✏️ Изменить объявление</a></div>` : ''}
     ${callBar}`;
   bindCall('/api/listings/' + l.id, msg);
+  bindGallery();
+}
+// Маленькие фото под большим: нажатие листает, рамка показывает, какое фото открыто
+function bindGallery() {
+  const g = $app.querySelector('.gallery'), row = $app.querySelector('.gthumbs');
+  if (!row) return;
+  const btns = [...row.children];
+  const mark = () => {
+    const n = Math.round(g.scrollLeft / (g.clientWidth || 1));
+    if (btns[n]?.classList.contains('on')) return;
+    btns.forEach((b, i) => b.classList.toggle('on', i === n));
+    const b = btns[n];
+    if (b) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.clientWidth) / 2, behavior: 'smooth' });
+  };
+  g.addEventListener('scroll', mark, { passive: true });
+  btns.forEach((b, i) => b.onclick = () => g.scrollTo({ left: i * g.clientWidth, behavior: 'smooth' }));
 }
 
 async function pageFavorites() {
