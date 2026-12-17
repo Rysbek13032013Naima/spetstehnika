@@ -287,7 +287,16 @@ const statsHtml = (s) => `<div class="stats"><div><b>${s.view}</b><span>👁 с�
 const PW_RULES = [[(p) => p.length >= 6, 'Не короче 6 символов'], [(p) => /[a-zA-Zа-яА-ЯёЁ]/.test(p), 'Хотя бы одна буква'], [(p) => /\d/.test(p), 'Хотя бы одна цифра']];
 const pwField = (name, ph, ac) => `<div class="pw"><input name="${name}" type="password" placeholder="${ph}" autocomplete="${ac}" required><button type="button" class="eye" aria-label="Показать пароль">👁</button></div>`;
 function bindEyes() {
-  document.querySelectorAll('.eye').forEach((b) => b.onclick = () => { const i = b.previousElementSibling, show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.textContent = show ? '🙈' : '👁'; b.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль'); });
+  document.querySelectorAll('.eye').forEach((b) => b.onclick = () => {
+    const old = b.previousElementSibling, show = old.type === 'password';
+    // Пароль, который предложил сам Safari, он держит под точками и в открытом поле. Поэтому ставим новое поле с тем же паролем
+    const i = document.createElement('input');
+    for (const a of old.attributes) i.setAttribute(a.name, a.value);
+    i.type = show ? 'text' : 'password'; i.value = old.value;
+    for (const [k, v] of [['autocapitalize', 'off'], ['autocorrect', 'off'], ['spellcheck', 'false']]) i.setAttribute(k, v);
+    old.replaceWith(i);
+    b.textContent = show ? '🙈' : '👁'; b.setAttribute('aria-label', show ? 'Скрыть пароль' : 'Показать пароль');
+  });
 }
 function bindPwHints(f) {
   const box = f.querySelector('.hints');
@@ -296,7 +305,7 @@ function bindPwHints(f) {
     box.innerHTML = PW_RULES.map(([fn, t]) => `<div class="${fn(p) ? 'ok' : ''}">${fn(p) ? '✓' : '○'} ${t}</div>`).join('') +
       (p2 ? `<div class="${p === p2 ? 'ok' : 'bad'}">${p === p2 ? '✓ Пароли совпадают' : '✕ Пароли не совпадают'}</div>` : '');
   };
-  f.password.addEventListener('input', upd); f.password2?.addEventListener('input', upd); upd();
+  f.addEventListener('input', upd); upd();
 }
 const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password2 && f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
 
