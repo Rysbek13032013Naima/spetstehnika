@@ -108,8 +108,6 @@ label{display:block;font-size:14px;font-weight:500;margin:14px 0 6px}
 .review .hd{display:flex;justify-content:space-between;margin-bottom:4px}
 .star-pick{display:flex;gap:4px;margin:10px 0}.star-pick button{border:0;background:none;font-size:36px;color:#d1d5db;cursor:pointer;padding:0 2px}.star-pick button.on{color:#f59e0b}
 .sum-big{font-size:34px;font-weight:800;margin:4px 0 14px}
-.qr{width:240px;max-width:100%;margin:0 auto;border-radius:12px;border:1px solid var(--ln);display:block}
-.noqr{height:200px;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#f9fafb;color:var(--mut);font-weight:600}
 .steps{padding-left:20px;line-height:1.6;margin:8px 0 0}.steps li{margin-bottom:6px}
 .ref{background:#fef3c7;padding:2px 8px;border-radius:6px;font-family:ui-monospace,monospace;letter-spacing:1px}
 a.probar{color:inherit}

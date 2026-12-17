@@ -310,6 +310,8 @@ function bindPwHints(f) {
 const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пароль не подходит: смотрите подсказки под полем' : f.password2 && f.password.value !== f.password2.value ? 'Пароли не совпадают' : null;
 
 // ---------- Карточка объявления ----------
+const tonsText = (n) => String(n).replace('.', ',');
+const tonsTag = (l) => l.tons ? `<span class="tag">⚖️ ${tonsText(l.tons)} т</span>` : '';
 const shortTime = (t) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const topInfo = (l) => l.top ? `<p style="margin:0 0 8px"><span class="vip">🔥 ТОП</span> <span class="muted">Действует до</span> <b>${shortTime(l.topUntil)}</b></p>` : '';
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-top]'); if (b) topSheet(b.dataset.top); });
@@ -319,7 +321,7 @@ function cardHtml(l) {
     <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="${esc(l.title)}" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
-    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>
+    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${tonsTag(l)}
     ${l.ownerRating?.count ? `<div class="rating sm" style="margin-top:4px"><span class="stars">★</span> ${l.ownerRating.avg.toFixed(1)} <span class="muted">(${l.ownerRating.count})</span></div>` : ''}</div></a>`;
 }
 
@@ -397,7 +399,7 @@ async function pageListing(id) {
       <div class="gallery">${gal}</div>
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
-      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span></p>${placeHtml(l.place)}
+      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${tonsTag(l)}</p>${placeHtml(l.place)}
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
@@ -523,6 +525,7 @@ async function pageNew(params) {
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
       <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
+      <label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" placeholder="Необязательно, например 21">
       ${placeField(null, ...PLACE_LISTING)}
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
@@ -562,7 +565,7 @@ async function pageNew(params) {
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
       try {
-        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
         draft.clear('listing'); toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
         setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
@@ -830,7 +833,7 @@ function bindHelper(form, getDeal, photos, changed = () => {}) {
     b.disabled = true; b.textContent = photo ? 'Смотрим фото…' : 'Пишем…';
     try {
       const notes = area.value;
-      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, notes, photo } });
+      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, tons: form.tons.value, notes, photo } });
       before = notes; undo.hidden = !before.trim();
       area.value = r.description; area.style.height = 'auto'; area.style.height = area.scrollHeight + 4 + 'px';
       if (!form.title.value.trim()) form.title.value = r.title;
@@ -858,6 +861,7 @@ async function pageEditListing(id) {
     <label>Фото (до ${Math.max(ME.limits.photos, l.photos.length)})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
+    <label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">
     ${placeField(l.place, ...PLACE_LISTING)}
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
@@ -871,7 +875,7 @@ async function pageEditListing(id) {
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/listing/' + id;
     } catch (err) { handleErr(err); }
   };
@@ -1094,7 +1098,7 @@ async function pagePro() {
     <div class="plans">${META.plans.map((p) => `<div class="plan ${p.badge ? 'best' : ''}">${p.badge ? `<span class="badge">${p.badge}</span>` : ''}
       <b>${esc(p.name)}</b><div class="sum">${money(p.price)}</div><div class="muted" style="margin:-8px 0 12px">${Math.round(p.price / p.months)} сом в месяц</div>
       <button class="btn ${p.badge ? '' : 'ghost'}" data-plan="${p.id}">${pro ? 'Продлить' : 'Подключить'}</button></div>`).join('')}</div>
-    <p class="muted" style="text-align:center">Оплата по QR: <b>Mbank</b> или любой банк КР (ELQR)</p>
+${META.finik ? '' : '<p class="muted" style="text-align:center">Оплата: перевод в Mbank по номеру</p>'}
     <h2>Что даёт PRO</h2>
     <div class="box"><table class="compare">
       <tr><td></td><td><b>Бесплатно</b></td><td><b>PRO</b></td></tr>
@@ -1112,7 +1116,7 @@ async function pagePro() {
   });
 }
 
-// Оплата через Mbank QR + ввод кода оплаты от банка
+// Оплата через Finik; пока его нет — перевод в Mbank по номеру и код операции
 async function pagePay(id) {
   if (!ME) return void needLogin('#/pay/' + id, true);
   const p = await api('/api/payments/' + id);
@@ -1129,12 +1133,10 @@ async function pagePay(id) {
     ${p.finik ? `<div class="box center"><button type="button" class="btn gold" id="finikGo">Оплатить ${money(p.amount)}</button>
       <p class="muted">Откроется защищённая страница Finik: выберите приложение своего банка или отсканируйте QR. Всё включится сразу после оплаты, код вводить не нужно.</p></div>` : `
     <div class="box center">
-      ${m.qr ? `<img class="qr" src="${m.qr}" alt="QR Mbank"><button type="button" class="btn ghost sm" id="saveQr" style="margin-top:8px">⬇ Сохранить / отправить в Mbank</button>`
-        : `<div class="qr noqr">QR Mbank<br><small>Перевод по номеру</small></div>`}
-      <p style="margin:12px 0 0">Получатель: <b>${esc(m.name)}</b><br>Номер Mbank: <b>${esc(m.phone)}</b></p>
+      <p style="margin:0">Получатель: <b>${esc(m.name)}</b><br>Номер Mbank: <b>${esc(m.phone)}</b></p>
     </div>
     <div class="box"><b>Как оплатить</b><ol class="steps">
-      <li>Откройте <b>Mbank</b> или приложение любого банка Кыргызстана (QR ELQR) → <b>Оплата по QR</b>${m.qr ? ' и отсканируйте код. С этого же телефона: нажмите «Сохранить» под QR, затем в приложении банка выберите QR из галереи' : ''}. Или переведите в Mbank по номеру <b>${esc(m.phone)}</b>.</li>
+      <li>Переведите в Mbank по номеру <b>${esc(m.phone)}</b>.</li>
       <li>Введите сумму <b>${money(p.amount)}</b>.</li>
       <li>В комментарии к платежу укажите <b class="ref">${esc(p.ref)}</b>.</li>
       <li>После оплаты Mbank покажет чек и пришлёт SMS с <b>кодом (номером) операции</b>. Введите его ниже.</li></ol></div>
@@ -1144,8 +1146,6 @@ async function pagePay(id) {
   $app.innerHTML = `<h1>Оплата</h1>${body}`;
   const fg = document.getElementById('finikGo');
   if (fg) fg.onclick = async () => { fg.disabled = true; try { location.href = (await api(`/api/payments/${id}/finik`, { method: 'POST' })).url; } catch (err) { toast(err.message); fg.disabled = false; } };
-  const sq = document.getElementById('saveQr');
-  if (sq) sq.onclick = () => saveQr(m.qr);
   const f = document.getElementById('cf');
   if (f) f.onsubmit = async (e) => {
     e.preventDefault();
@@ -1470,23 +1470,6 @@ function renderInstall() {
   document.getElementById('instX').onclick = () => { try { localStorage.setItem('installHidden', '1'); } catch {} slot.innerHTML = ''; };
   const b = document.getElementById('instBtn');
   if (b) b.onclick = async () => { installEvt.prompt(); await installEvt.userChoice; installEvt = null; renderInstall(); };
-}
-// Сохранить QR: на телефоне — «Поделиться» (можно сразу в Mbank или в галерею), иначе скачать
-async function saveQr(url) {
-  const cap = window.Capacitor;
-  try {
-    const blob = await (await fetch(url)).blob();
-    // Внутри Android-приложения: сохраняем во временный файл и открываем «Поделиться»
-    if (cap?.isNativePlatform?.() && cap.Plugins?.Share && cap.Plugins?.Filesystem) {
-      const b64 = await new Promise((ok) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
-      const { uri } = await cap.Plugins.Filesystem.writeFile({ path: 'mbank-qr.png', data: b64, directory: 'CACHE' });
-      await cap.Plugins.Share.share({ title: 'QR для оплаты', files: [uri] }).catch(() => {});
-      return;
-    }
-    const file = new File([blob], 'mbank-qr.png', { type: 'image/png' });
-    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'QR для оплаты' }); return; }
-  } catch (e) { if (e.name === 'AbortError') return; }
-  const a = document.createElement('a'); a.href = url; a.download = 'mbank-qr.png'; document.body.appendChild(a); a.click(); a.remove();
 }
 // В демо service worker отключён
 
