@@ -62,10 +62,12 @@ document.addEventListener('click', async (e) => {
     if (location.hash === '#/favorites' && !on) pageFavorites();
   } catch (err) { toast(err.message); }
 });
+// Адрес страницы, который можно отправить другому человеку.
+// В демо нет сервера, поэтому там только адрес с решёткой. На сайте — обычный: у него есть превью
+const pageUrl = (path) => window.__demoRequire ? location.origin + location.pathname + '#' + path : location.origin + path;
 // Поделиться: меню телефона, а где его нет — WhatsApp или копирование ссылки
 async function share(path, text) {
-  // В демо нет сервера, поэтому там только адрес с решёткой. На сайте — обычный: у него есть превью
-  const url = window.__demoRequire ? location.origin + location.pathname + '#' + path : location.origin + path;
+  const url = pageUrl(path);
   if (navigator.share) {
     try { await navigator.share({ title: 'Specteh.KG', text, url }); return; } catch (e) { if (e.name === 'AbortError') return; }
   }
@@ -105,11 +107,12 @@ document.addEventListener('click', (e) => {
   };
 });
 const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` : '') + arr.map((x) => { const v = x.id ?? x, n = x.name ?? x; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc((x.icon ? x.icon + ' ' : '') + n)}</option>`; }).join('');
-// Первое сообщение в WhatsApp сразу на двух языках: неизвестно, на каком говорит собеседник
+// Первое сообщение в WhatsApp сразу на двух языках: неизвестно, на каком говорит собеседник.
+// В конце — ссылка, чтобы было видно, о каком именно объявлении речь
 const WA_TEXT = {
-  listing: (title) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Specteh.KG.`,
-  driver: `Ассалааму алайкум!\nSpecteh.KG сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Specteh.KG.`,
-  request: (tech) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Specteh.KG: ${tech}.`,
+  listing: (title, id) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Specteh.KG.\n\n${pageUrl('/listing/' + id)}`,
+  driver: (id) => `Ассалааму алайкум!\nSpecteh.KG сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Specteh.KG.\n\n${pageUrl('/driver/' + id)}`,
+  request: (tech, id) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Specteh.KG: ${tech}.\n\n${pageUrl('/request/' + id)}`,
 };
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
 const fmtPhone = (p) => String(p).replace(/^\+996(\d{3})(\d{3})(\d{3})$/, '+996 $1 $2 $3');
@@ -394,7 +397,7 @@ async function pageListing(id) {
   const c = cat(l.category);
   const gal = l.photos.length ? l.photos.map((p, i) => `<img class="zoom" src="${esc(p)}" alt="${esc(l.title)}${i ? ', ' + (i + 1) : ''}"${i ? ' loading="lazy"' : ''}>`).join('') : `<div class="noimg"><img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}"></div>`;
   const priceText = l.price ? money(l.price) + (l.priceUnit ? ' / ' + l.priceUnit : '') : 'Договорная';
-  const msg = WA_TEXT.listing(l.title);
+  const msg = WA_TEXT.listing(l.title, l.id);
   $app.innerHTML = `
     ${l.active ? '' : '<div class="probar">Объявление снято с публикации. Уточните у владельца, актуально ли оно.</div>'}
     <div class="box">
@@ -497,13 +500,19 @@ async function pageRequests() {
   document.getElementById('rcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
   await reload();
 }
+// Одна заявка: сюда ведёт ссылка из WhatsApp
+async function pageRequest(id) {
+  const r = await api('/api/requests/' + id);
+  $app.innerHTML = `<h1>Заявка клиента</h1>${r.status === 'open' && !r.expired ? '' : '<div class="probar">Заявка закрыта</div>'}${reqHtml(r)}<a class="btn ghost" href="#/requests">Все заявки</a>`;
+  bindOffers(() => pageRequest(id), '#/request/' + id);
+}
 // Есть ли WhatsApp, узнать по номеру нельзя, поэтому спрашиваем клиента
 const waField = (noWa) => `<label class="check" style="margin:14px 0 0"><input type="checkbox" name="wa" ${noWa ? '' : 'checked'}> На этом номере есть WhatsApp</label>`;
 function reqHtml(r) {
   const c = cat(r.category);
   let action = '';
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
-  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name)))}">WhatsApp</a>`}</div>` : ''}`;
+  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name, r.id)))}">WhatsApp</a>`}</div>` : ''}`;
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
@@ -511,10 +520,10 @@ function reqHtml(r) {
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.phoneOk ? '<span class="vbadge">✅ Номер подтверждён</span> ' : ''}${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
     <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
 }
-function bindOffers(reload) {
+function bindOffers(reload, back = '#/requests') {
   document.querySelectorAll('.offer-f').forEach((f) => f.onsubmit = async (e) => {
     e.preventDefault();
-    if (!ME && !(await ensureLogin('#/requests', 'Чтобы откликнуться, введите номер телефона. Клиент увидит его и сможет позвонить.'))) return;
+    if (!ME && !(await ensureLogin(back, 'Чтобы откликнуться, введите номер телефона. Клиент увидит его и сможет позвонить.'))) return;
     try { await api(`/api/requests/${f.dataset.id}/offers`, { method: 'POST', body: { price: f.price.value, comment: f.comment.value } }); toast('Отклик отправлен! Теперь можно позвонить клиенту'); reload(); await loadMe(); }
     catch (err) { handleErr(err); }
   });
@@ -968,7 +977,7 @@ async function pageDrivers() {
 
 async function pageDriver(id) {
   const d = await api('/api/drivers/' + id);
-  const msg = WA_TEXT.driver;
+  const msg = WA_TEXT.driver(d.id);
   $app.innerHTML = `
     <div class="box">
       <div style="display:flex;gap:14px;align-items:center">${avatar(d, 'dava big')}
@@ -1510,17 +1519,17 @@ async function route() {
   if (!key) { key = Date.now().toString(36) + no; history.replaceState({ page: key }, ''); }
   pageKey = key; route.busy = true;
   // Обычный адрес /listing/… приходит из соцсетей и поиска. Дальше сайт живёт на адресах с решёткой
-  const direct = /^\/(listing|driver)\/\w+$/.test(location.pathname);
+  const direct = /^\/(listing|driver|request)\/\w+$/.test(location.pathname);
   if (direct && location.hash) history.replaceState(history.state, '', '/' + location.hash);
   const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', request: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   document.querySelectorAll('.modal.login').forEach((m) => m.remove());
   try {
-    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
+    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, request: () => pageRequest(parts[1]), drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';

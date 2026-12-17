@@ -561,6 +561,14 @@ app.get('/driver/:id', (req, res) => {
   if (!shown(d) || !d.active) { res.status(404); return sharePage(req, res, { url: '/', title: 'Анкета не найдена', text: '', body: '' }); }
   sharePage(req, res, { url: '/driver/' + d.id, title: `${d.name} — водитель спецтехники`, text: `${d.city}. ${d.about || ''}`, image: d.photo, index: false, body: '' });
 });
+// Заявки клиентов: ссылка на них приходит в WhatsApp, в поиск не отдаём
+app.get('/request/:id', (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id);
+  if (!r || !isOpen(r) || bannedIds().has(r.ownerId)) { res.status(404); return sharePage(req, res, { url: '/', title: 'Заявка закрыта или не найдена', text: '', body: '' }); }
+  const name = CATEGORIES.find((c) => c.id === r.category)?.name || 'Спецтехника';
+  const facts = [r.city, r.date, r.budget ? 'Бюджет: ' + r.budget.toLocaleString('ru-RU') + ' сом' : ''].filter(Boolean).join(', ');
+  sharePage(req, res, { url: '/request/' + r.id, title: 'Заявка: ' + name, text: `${facts}. ${r.description}`, image: r.photos?.[0], index: false, body: '' });
+});
 app.get('/robots.txt', (req, res) => res.type('text/plain').send(`User-agent: *\nDisallow: /api/\nAllow: /\nSitemap: ${siteUrl(req)}/sitemap.xml\n`));
 app.get('/sitemap.xml', (req, res) => {
   const site = siteUrl(req);
@@ -1278,6 +1286,13 @@ app.get('/api/requests', (req, res) => {
   const vis = visibleFor(req.user);
   res.json(db.requests.filter((r) => isOpen(r) && vis(r.ownerId) && (!category || r.category === category) && (!city || r.city === city))
     .sort((a, b) => ((b.vipUntil > now()) - (a.vipUntil > now())) || b.createdAt - a.createdAt).map((r) => requestView(r, req.user)));
+});
+// Одна заявка по ссылке. Закрытую видят только клиент и те, кто на неё откликнулся
+app.get('/api/requests/:id', (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id), me = req.user;
+  const own = r && me && (r.ownerId === me.id || r.offers.some((o) => o.userId === me.id));
+  if (!r || !visibleFor(me)(r.ownerId) || !(isOpen(r) || own)) return res.status(404).json({ error: 'Заявка закрыта или не найдена' });
+  res.json(requestView(r, me));
 });
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
 app.post('/api/requests', requireAuth, (req, res) => {
