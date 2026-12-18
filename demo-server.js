@@ -630,7 +630,7 @@ const placeView = (p, exact) => (!p ? null : p.lat == null || exact ? p : { addr
 function listingView(l, withStats) {
   const owner = db.users.find((u) => u.id === l.ownerId);
   const { stats, phone, ...rest } = l;
-  return { ...rest, place: placeView(l.place, withStats), top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: paidPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
+  return { ...rest, brand: brandOf(l), place: placeView(l.place, withStats), top: l.topUntil > now(), views: stats.view.length, ownerName: owner?.name || '', ownerPro: paidPro(owner), ownerRating: ratingOf(l.ownerId), ...(withStats ? { stats: statCounts(l), phone } : {}) };
 }
 
 // Контент виден, если автор не забанен и зритель его не заблокировал
@@ -642,7 +642,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -900,6 +900,30 @@ const KY_END = /(лар|лер|лор|дар|дер|дор|тар|тер|тор)
 // Кыргызские падежи: «кранды», «экскаваторго», «Бишкекте»
 const KY_CASE = /(нын|нин|нун|дын|дин|дун|тын|тин|тун|дан|ден|дон|тан|тен|тон|ды|ди|ду|ты|ти|ту|ны|ни|ну|га|ге|го|ка|ке|ко|да|де|до|та|те|то)$/;
 const cut = (w, re) => { const s = w.replace(re, ''); return s.length >= 4 ? s : w; };
+// ---------- Марки: «Xowo», «ХОВО» и «Howo» — одно и то же ----------
+// Порядок важен: первые BRANDS_SHORT видны в форме сразу, остальные по кнопке «Ещё марки»
+const BRAND_NAMES = {
+  'Howo': 'howo xowo hovo хово хаво sinotruk синотрак', 'Shacman': 'shacman shakman shaanxi шакман шахман шанкси', 'КамАЗ': 'камаз kamaz', 'FAW': 'faw фав фау', 'Dongfeng': 'dongfeng donfeng донгфенг донфенг дунфэн дунфен',
+  'МАЗ': 'маз maz', 'ЗИЛ': 'зил zil зилок', 'ГАЗ-53': 'газ газ53 gaz gaz53 газон', 'КрАЗ': 'краз kraz', 'Урал': 'урал ural', 'БелАЗ': 'белаз belaz',
+  'Sitrak': 'sitrak ситрак', 'Foton': 'foton фотон', 'JAC': 'jac джак', 'Beiben': 'beiben бейбен', 'Hongyan': 'hongyan хонян', 'Dayun': 'dayun даюн', 'XCMG': 'xcmg',
+  'Isuzu': 'isuzu исузу', 'Hino': 'hino хино', 'Mitsubishi Fuso': 'mitsubishi fuso митсубиси мицубиси фусо', 'Hyundai': 'hyundai хундай хендай хендэ хюндай', 'Daewoo': 'daewoo дэу деу',
+  'Mercedes-Benz': 'mercedes мерседес мерс', 'MAN': 'man ман', 'Volvo': 'volvo вольво', 'Scania': 'scania скания', 'DAF': 'daf даф', 'Iveco': 'iveco ивеко', 'Renault': 'renault рено', 'Ford': 'ford форд', 'Tatra': 'tatra татра',
+};
+const BRAND_OTHER = 'Другая', BRANDS_SHORT = 8;
+const BRANDS = { dump: [...Object.keys(BRAND_NAMES), BRAND_OTHER] }; // у каких видов техники спрашиваем марку
+// Латинские буквы, похожие на русские, считаем русскими: «Ховo» пишут и так
+const oneAlphabet = (w) => w.replace(/[aceopxy]/g, (c) => 'асеорху'['aceopxy'.indexOf(c)]);
+const BRAND_WORDS = new Map(Object.entries(BRAND_NAMES).flatMap(([name, all]) => all.split(' ').map((w) => [oneAlphabet(w), name])));
+function brandOfWord(word) {
+  const w = oneAlphabet(word);
+  for (const x of [w, cut(w, RU_END), cut(w, KY_CASE)]) if (BRAND_WORDS.has(x)) return BRAND_WORDS.get(x);
+  for (const [x, name] of BRAND_WORDS) if (x.length >= 5 && w.startsWith(x)) return name;
+  return '';
+}
+const brandsIn = (text) => [...new Set(searchWords(text).map(brandOfWord).filter(Boolean))];
+// Марку выбрал владелец, а если нет — узнаём по названию
+const brandOf = (l) => (BRANDS[l.category] ? l.brand || brandsIn(l.title)[0] || '' : '');
+const readBrand = (category, v) => (BRANDS[category]?.includes(v) ? v : '');
 // Число правок между словами (пропуск, лишняя, чужая или переставленная буква)
 function typos(a, b) {
   const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
@@ -1004,11 +1028,13 @@ function searchListings(list, q) {
   let words = searchWords(q);
   const main = words.filter((w) => !STOP_WORDS.has(w));
   if (main.length) words = main;
-  words = words.map((w) => cityWord(w) || w);
+  // «@Howo» — марка, в объявлении она может быть написана иначе
+  words = words.map((w) => { const b = brandOfWord(w); return b ? '@' + b : cityWord(w) || w; });
   if (!words.length) return list;
   const docs = list.map((l) => {
     const c = CATEGORIES.find((x) => x.id === l.category) || { name: '' };
-    return { l, w: [...new Set(searchWords([l.title, l.description, c.name, kyName(c), l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    const text = [l.title, l.description, brandOf(l)].join(' ');
+    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, c.name, kyName(c), l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
@@ -1019,11 +1045,13 @@ function searchListings(list, q) {
   const near = (q1, w) => start(q1, w) || (!exact(q1) && similar(q1, w));
   const cities = words.filter((w) => CITY_WORDS.includes(w)), rest = words.filter((w) => !cities.includes(w)).join(' ');
   const guess = rest.length >= 3 ? suggestCats(rest) : [];
-  const some = (test) => (q1, d) => d.w.some((w) => test(q1, w));
+  const some = (test) => (q1, d) => (q1[0] === '@' ? d.w.includes(q1) : d.w.some((w) => test(q1, w)));
   for (const test of [some(has), some(hasKy), some(start), some(near)]) {
     const found = docs.filter((d) => words.every((q1) => test(q1, d)));
     if (found.length) return found.map((d) => d.l);
   }
+  // Искали марку, а её нет: другие марки не подсовываем
+  if (words.some((w) => w[0] === '@')) return [];
   // В тексте такого нет: показываем технику, которая подходит для этой работы
   return docs.filter((d) => guess.includes(d.l.category) && cities.every((c) => d.w.includes(c))).map((d) => d.l);
 }
@@ -1159,7 +1187,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
     id: id(), ownerId: u.id, title, category: b.category, city: b.city,
     deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
-    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons,
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, brand: readBrand(b.category, b.brand),
     place: readPlace(b.place), photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
   };
   db.listings.push(l); save();
@@ -1182,7 +1210,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
   const tons = b.tons === undefined ? l.tons || 0 : readTons(b.tons);
   if (tons === null) return res.status(400).json({ error: TONS_ERROR });
   Object.assign(l, {
-    title, tons, category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
+    title, tons, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
     place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, Math.max(limits(req.user).photos, l.photos.length)), updatedAt: now(),
