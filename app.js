@@ -611,7 +611,7 @@ async function pageNew(params) {
       ${brandField()}${boreField()}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" placeholder="Необязательно, например 21">
       ${placeField(null, ...PLACE_LISTING)}
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
-      <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], 'час')}</select></div></div>
+      <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'], 'час')}</select></div></div>
       <label>Описание</label><textarea name="description" placeholder="Характеристики, год, с оператором или без, условия"></textarea>${describeBtn()}
       <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(ME.user.phone)}">
       <br><button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>
@@ -948,7 +948,7 @@ async function pageEditListing(id) {
     ${brandField(l.brand)}${boreField(l)}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">
     ${placeField(l.place, ...PLACE_LISTING)}
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
-    <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'тонна'], l.priceUnit || 'час')}</select></div></div>
+    <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'], l.priceUnit || 'час')}</select></div></div>
     <label>Описание</label><textarea name="description">${esc(l.description)}</textarea>${describeBtn()}
     <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(l.phone || ME.user.phone)}">
     <br><div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div></form>`;

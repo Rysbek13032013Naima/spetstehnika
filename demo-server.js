@@ -1137,7 +1137,7 @@ function guessCategory(title) {
   for (const w of words) { const c = one.find((x) => similar(w, searchWords(x.name)[0])); if (c) return c.id; if (similar(w, 'экскаватор') && catOpen('excavator')) return 'excavator'; }
   return null;
 }
-const KY_PER = { 'час': 'саатына', 'смена': 'сменасына', 'день': 'күнүнө', 'рейс': 'рейсине', 'м³': '1 м³ үчүн', 'тонна': 'тоннасына' };
+const KY_PER = { 'час': 'саатына', 'смена': 'сменасына', 'день': 'күнүнө', 'рейс': 'рейсине', 'м³': '1 м³ үчүн', 'метр': 'метрине', 'тонна': 'тоннасына' };
 // Описание без ИИ: только то, что человек уже указал
 function plainDescription({ title, deal, city, price, unit, tons, bore, ky }) {
   const d = boreSize(bore || {}), m = bore?.boreDepth ? String(bore.boreDepth).replace('.', ',') : '';
@@ -1211,7 +1211,7 @@ function readBore(b, old = {}) {
   return r;
 }
 const boreSize = (l) => [...new Set([l.boreFrom, l.boreTo].filter(Boolean))].join('–').replaceAll('.', ',');
-const PRICE_UNITS = ['час', 'смена', 'день', 'рейс', 'м³', 'тонна'];
+const PRICE_UNITS = ['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'];
 function byPrice(dir) {
   const group = (l) => (l.deal === 'sale' ? (dir > 0 ? 99 : -1) : (PRICE_UNITS.indexOf(l.priceUnit) + 1 || 50));
   return (a, b) => (!a.price - !b.price) || (group(a) - group(b)) || dir * (a.price - b.price) || (b.ownerPro - a.ownerPro);
