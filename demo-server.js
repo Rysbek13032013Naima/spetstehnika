@@ -61,7 +61,7 @@ window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Ч
     },
     renameSync: (a, b) => { LS.setItem(KEY + b, LS.getItem(KEY + a)); LS.removeItem(KEY + a); },
   };
-  const notify = { sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false, sendSms: async () => ({ ok: false, error: 'demo' }), smsReady: () => false };
+  const notify = { telegramReady: () => false, sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false, sendSms: async () => ({ ok: false, error: 'demo' }), smsReady: () => false };
 
   // --- Мини-Express
   function match(pattern, p) {
@@ -255,6 +255,13 @@ const MAX_DOCS = 4;
 let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [], reports: [] };
 if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
+// Кто нажимал «Позвонить» или WhatsApp у объявлений и анкет владельца. Хранится у владельца: объявление могут удалить, а право на отзыв остаётся
+const CONTACT_TYPES = ['phone', 'call', 'wa'];
+function addContact(ownerId, key) {
+  const o = db.users.find((u) => u.id === ownerId);
+  if (o && !(o.contacts ||= []).includes(key)) o.contacts.push(key);
+}
+[...db.listings, ...db.drivers].forEach((l) => CONTACT_TYPES.forEach((t) => (l.stats?.[t] || []).forEach((key) => addContact(l.ownerId, key))));
 // Марка видна на фото, а в названии её нет. Выбор владельца (brand уже записан) не трогаем
 const PHOTO_BRANDS = { '732522debc891874': 'Howo', '853a3033a04ab435': 'Howo', '204d5d8a770071a9': 'Hyundai', '8f7589348e605a54': 'Komatsu' };
 db.listings.forEach((l) => { if (l.brand === undefined && PHOTO_BRANDS[l.id]) l.brand = PHOTO_BRANDS[l.id]; });
@@ -590,6 +597,7 @@ function auth(req, res, next) {
   req.user = s ? db.users.find((u) => u.id === s.userId && !u.banned) || null : null;
   // Ключ посетителя для подсчёта уникальных просмотров/звонков
   const v = String(req.headers['x-visitor'] || '').replace(/[^a-z0-9]/gi, '').slice(0, 40);
+  req.device = v ? 'v:' + v : ''; // звонил без входа, потом вошёл на том же устройстве
   req.visitor = req.user ? 'u:' + req.user.id : v ? 'v:' + v : 'ip:' + sha(req.ip).slice(0, 16);
   next();
 }
@@ -621,7 +629,11 @@ function savePhoto(dataUrl) {
 }
 function track(l, type, req) {
   if (req.user && req.user.id === l.ownerId) return;
-  if (!l.stats[type].includes(req.visitor)) { l.stats[type].push(req.visitor); save(); }
+  if (!l.stats[type].includes(req.visitor)) {
+    l.stats[type].push(req.visitor);
+    if (CONTACT_TYPES.includes(type)) addContact(l.ownerId, req.visitor);
+    save();
+  }
 }
 // ---------- Место: адрес словами и точка на карте ----------
 const inKg = (lat, lng) => lat > 39 && lat < 43.5 && lng > 69 && lng < 80.5;
@@ -863,6 +875,12 @@ app.post('/api/me', requireAuth, (req, res) => {
 });
 
 // --- Публичный профиль, рейтинг и отзывы
+// Отзыв — только от того, кто связывался: звонил, писал или встретился с человеком в отклике на заявку (в любую сторону)
+function wasInTouch(req, target) {
+  const me = req.user, keys = ['u:' + me.id, req.device].filter(Boolean);
+  return keys.some((k) => target.contacts?.includes(k))
+    || db.requests.some((r) => (r.ownerId === target.id && r.offers.some((o) => o.userId === me.id)) || (r.ownerId === me.id && r.offers.some((o) => o.userId === target.id)));
+}
 app.get('/api/users/:id', (req, res) => {
   const u = db.users.find((x) => x.id === req.params.id);
   if (!u) return res.status(404).json({ error: 'Пользователь не найден' });
@@ -872,6 +890,7 @@ app.get('/api/users/:id', (req, res) => {
   res.json({
     id: u.id, name: u.name, pro: paidPro(u), createdAt: u.createdAt,
     rating: ratingOf(u.id), stats: userStats(u.id), reviews,
+    canReview: !!req.user && req.user.id !== u.id && (reviews.some((r) => r.mine) || wasInTouch(req, u)),
     listings: db.listings.filter((l) => l.ownerId === u.id && l.active && !l.adminHidden).map((l) => listingView(l)),
     blocked: !!req.user?.blocked.includes(u.id), banned: !!u.banned,
   });
@@ -884,6 +903,7 @@ app.post('/api/users/:id/reviews', requireAuth, (req, res) => {
   if (!(rating >= 1 && rating <= 5)) return res.status(400).json({ error: 'Поставьте оценку от 1 до 5 звёзд' });
   const text = String(req.body.text || '').trim().slice(0, 1000);
   let r = db.reviews.find((x) => x.targetId === target.id && x.authorId === req.user.id);
+  if (!r && !wasInTouch(req, target)) return res.status(403).json({ error: 'Отзыв может оставить только тот, кто звонил, писал или откликался на заявку' });
   if (r) Object.assign(r, { rating, text, createdAt: now() });
   else db.reviews.push((r = { id: id(), targetId: target.id, authorId: req.user.id, rating, text, createdAt: now() }));
   save();
@@ -1410,6 +1430,12 @@ app.get('/api/requests/:id', (req, res) => {
   res.json(requestView(r, me));
 });
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
+// Сообщение о новой заявке в канал Telegram. Телефона в нём нет: номер клиента видит только тот, кто откликнулся на сайте
+const requestPost = (r, site) => {
+  const c = CATEGORIES.find((x) => x.id === r.category), ky = kyName(c);
+  return [`🆕 Жаңы буйрутма · Новая заявка`, '', `${c.name}${ky && ky !== c.name ? ' · ' + ky : ''}`, `📍 ${r.city}`, r.date ? `🗓 ${r.date}` : null, r.budget ? `💰 ${r.budget.toLocaleString('ru-RU')} сом` : null, '', r.description.slice(0, 500), '', `${site}/request/${r.id}`]
+    .filter((x) => x !== null).join('\n');
+};
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
   if (!catOpen(b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
@@ -1419,6 +1445,7 @@ app.post('/api/requests', requireAuth, (req, res) => {
   r.expiresAt = requestUntil(r.date, r.createdAt);
   db.requests.push(r); save();
   res.json(requestView(r, req.user));
+  if (notify.telegramReady()) notify.sendTelegram(requestPost(r, siteUrl(req))).then((x) => x.ok || console.error('[Telegram]', x.error));
 });
 // Редактирование своей открытой заявки (отклики сохраняются)
 app.get('/api/my/requests/:id', requireAuth, (req, res) => {

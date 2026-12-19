@@ -8,7 +8,7 @@ const testPay = () => !!ME?.payTest;
 const canPay = () => !IOS_APP && (!!META?.pay || testPay());
 const testNote = () => testPay() ? '<div class="probar">🧪 Тестовый режим Finik: оплату видите только вы</div>' : '';
 if (IOS_APP) document.documentElement.classList.add('ios-app');
-const state = { q: '', category: '', brand: '', body: '', tons: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
+const state = { q: '', category: '', brand: '', body: '', tons: '', unit: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
@@ -354,21 +354,24 @@ const CATS_SHORT = 7; // сколько видов техники видно н�
 // Марка и тоннаж: кнопки над списком, только те, для которых есть объявления
 const TONS = [{ id: 'to15', name: 'до 15 т', ok: (n) => n <= 15 }, { id: 'to25', name: '15–25 т', ok: (n) => n > 15 && n <= 25 }, { id: 'over25', name: 'больше 25 т', ok: (n) => n > 25 }];
 const TONS_LIGHT = [{ id: 'to1', name: 'до 1 т', ok: (n) => n <= 1 }, { id: 'to2', name: '1–2 т', ok: (n) => n > 1 && n <= 2 }, { id: 'over2', name: 'больше 2 т', ok: (n) => n > 2 }]; // малые грузовики
+const UNITS = [['час', 'за час'], ['смена', 'за смену'], ['день', 'за день'], ['рейс', 'за рейс'], ['м³', 'за м³'], ['метр', 'за метр'], ['тонна', 'за тонну'], ['sale', 'Продажа']].map(([id, name]) => ({ id, name })); // цены сравниваем только внутри одной единицы
 const FILTERS = {
+  unit: (l, v) => (l.deal === 'sale' ? 'sale' : l.priceUnit) === v,
   brand: (l, v) => l.brand === v,
   body: (l, v) => l.body === v,
   tons: (l, v) => l.tons > 0 && [...TONS, ...TONS_LIGHT].find((x) => x.id === v).ok(l.tons),
 };
 const fits = (l, skip) => Object.keys(FILTERS).every((k) => k === skip || !state[k] || FILTERS[k](l, state[k]));
 function chipsHtml(list) {
-  const names = META.brands?.[state.category];
-  if (!names) return '';
   const row = (k, all, arr) => {
     const items = arr.map((x) => ({ ...x, n: list.filter((l) => fits(l, k) && FILTERS[k](l, x.id)).length })).filter((x) => x.n || state[k] === x.id);
     return items.length ? `<div class="chips">${[{ id: '', name: all }, ...items].map((x) => `<button type="button" class="chip ${state[k] === x.id ? 'on' : ''}" data-f="${k}" data-v="${esc(x.id)}" aria-pressed="${state[k] === x.id}"><span>${esc(x.name)}</span>${x.n === undefined ? '' : ` <small>${x.n}</small>`}</button>`).join('')}</div>` : '';
   };
   const same = (arr) => arr.map((x) => ({ id: x, name: x }));
-  return row('brand', 'Все марки', same(names)) + row('body', 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', state.category === 'porter' ? TONS_LIGHT : TONS);
+  const names = META.brands?.[state.category];
+  const units = state.unit || new Set(list.map((l) => (l.deal === 'sale' ? 'sale' : l.priceUnit))).size > 1;
+  const byUnit = units && ['cheap', 'expensive'].includes(state.sort) ? row('unit', 'Любая цена', UNITS) : '';
+  return byUnit + (!names ? '' : row('brand', 'Все марки', same(names)) + row('body', 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', state.category === 'porter' ? TONS_LIGHT : TONS));
 }
 // Марка в форме: видна только у техники, где она есть. Популярные сразу, остальные по кнопке
 const brandField = (l = {}) => [['brand', 'Марка'], ['body', 'Кузов']].map(([k, name]) => `<div data-pick="${k}" hidden><label>${name}</label><input type="hidden" name="${k}" value="${esc(l[k] || '')}"><div class="pick"></div></div>`).join('');
@@ -431,7 +434,7 @@ async function pageHome() {
     tiles.forEach((x, i) => { x.classList.toggle('on', i === at); x.classList.toggle('hid', !open && i !== at && i > (at > CATS_SHORT ? CATS_SHORT - 1 : CATS_SHORT)); });
     all.textContent = open ? 'Свернуть ▴' : 'Показать все виды техники ▾'; all.setAttribute('aria-expanded', open);
   };
-  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.body = state.tons = ''; open = false; drawCats(); reload(); };
+  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.body = state.tons = state.unit = ''; open = false; drawCats(); reload(); };
   all.onclick = () => { q.blur(); open = !open; drawCats(); };
   tiles.forEach((x) => x.onclick = () => pickCat(x.dataset.c));
   drawCats();
@@ -456,7 +459,7 @@ async function pageHome() {
   });
   sugg.onmousedown = (e) => e.preventDefault(); // иначе Safari закроет список раньше нажатия
   sugg.onclick = (e) => { const b = e.target.closest('[data-s]'); if (b) { state.q = q.value = ''; hideSugg(); q.blur(); pickCat(b.dataset.s); } };
-  ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
+  ['city', 'deal', 'sort'].forEach((k) => document.getElementById(k).onchange = (e) => { state[k] = e.target.value; if (k !== 'city') state.unit = ''; if (k === 'city') localStorage.setItem('city', state.city); reload(); });
   renderInstall();
   await reload();
 }
@@ -513,7 +516,7 @@ async function pageFavorites() {
 }
 async function pageUser(id) {
   const u = await api('/api/users/' + id);
-  const canReview = ME && ME.user.id !== u.id;
+  const canReview = u.canReview;
   const myReview = u.reviews.find((r) => r.mine);
   $app.innerHTML = `
     <div class="box" style="text-align:center">
@@ -530,7 +533,7 @@ async function pageUser(id) {
       <div class="star-pick" id="sp">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-n="${n}">★</button>`).join('')}</div>
       <textarea name="text" placeholder="Как прошла работа? Приехал вовремя, качество, цена…">${esc(myReview?.text || '')}</textarea>
       <br><button class="btn" style="margin-top:8px">Отправить отзыв</button></form>`
-      : !ME ? `<div class="box muted">Чтобы оставить отзыв, <a href="#/profile" style="color:var(--acc2)" onclick="sessionStorage.setItem('back','#/user/${u.id}')">войдите</a></div>` : ''}
+      : !ME ? `<div class="box muted">Чтобы оставить отзыв, <a href="#/profile" style="color:var(--acc2)" onclick="sessionStorage.setItem('back','#/user/${u.id}')">войдите</a></div>` : ME.user.id !== u.id ? '<div class="box muted">Отзыв может оставить только тот, кто звонил, писал или откликался на заявку</div>' : ''}
     <h2>Отзывы</h2>
     ${u.reviews.length ? u.reviews.map((r) => `<div class="box review"><div class="hd"><b>${esc(r.authorName)}</b><span class="stars">${stars(r.rating)}</span></div>
       ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || ME?.user.admin ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}${r.mine ? '' : ' · ' + reportBtn('review', r.id)}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
