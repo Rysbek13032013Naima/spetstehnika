@@ -252,6 +252,9 @@ const MAX_DOCS = 4;
 let db = { users: [], sessions: {}, listings: [], requests: [], payments: [], reviews: [], resets: {}, drivers: [], reports: [] };
 if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
 db.listings.forEach((l) => { l.stats ||= {}; STAT_TYPES.forEach((t) => (l.stats[t] ||= [])); delete l.views; });
+// Марка видна на фото, а в названии её нет. Выбор владельца (brand уже записан) не трогаем
+const PHOTO_BRANDS = { '732522debc891874': 'Howo', '853a3033a04ab435': 'Howo', '204d5d8a770071a9': 'Hyundai', '8f7589348e605a54': 'Komatsu' };
+db.listings.forEach((l) => { if (l.brand === undefined && PHOTO_BRANDS[l.id]) l.brand = PHOTO_BRANDS[l.id]; });
 db.requests.forEach((r) => (r.photos ||= []));
 db.reports ||= [];
 // Виды техники: исходный список + правки админа. order — порядок, edit[id] — { name, ky, image, hidden, custom }
@@ -907,10 +910,54 @@ const BRAND_NAMES = {
   'МАЗ': 'маз maz', 'ЗИЛ': 'зил zil зилок', 'ГАЗ-53': 'газ газ53 gaz gaz53 газон', 'КрАЗ': 'краз kraz', 'Урал': 'урал ural', 'БелАЗ': 'белаз belaz',
   'Sitrak': 'sitrak ситрак', 'Foton': 'foton фотон', 'JAC': 'jac джак', 'Beiben': 'beiben бейбен', 'Hongyan': 'hongyan хонян', 'Dayun': 'dayun даюн', 'XCMG': 'xcmg',
   'Isuzu': 'isuzu исузу', 'Hino': 'hino хино', 'Mitsubishi Fuso': 'mitsubishi fuso митсубиси мицубиси фусо', 'Hyundai': 'hyundai хундай хендай хендэ хюндай', 'Daewoo': 'daewoo дэу деу',
-  'Mercedes-Benz': 'mercedes мерседес мерс', 'MAN': 'man ман', 'Volvo': 'volvo вольво', 'Scania': 'scania скания', 'DAF': 'daf даф', 'Iveco': 'iveco ивеко', 'Renault': 'renault рено', 'Ford': 'ford форд', 'Tatra': 'tatra татра',
+  'Mercedes-Benz': 'mercedes мерседес мерс', 'MAN': 'man ман', 'Volvo': 'volvo вольво', 'Scania': 'scania скания', 'DAF': 'daf даф', 'Iveco': 'iveco ивеко', 'Renault': 'renault рено', 'Ford': 'ford форд', 'Tatra': 'tatra татра', 'Газель': 'газель газелька', 'Volkswagen': 'volkswagen фольксваген',
+  'Hitachi': 'hitachi хитачи', 'Komatsu': 'komatsu комацу коматсу', 'Caterpillar': 'caterpillar cat катерпиллар катерпиллер катерпилар кат', 'Doosan': 'doosan дусан доосан', 'Kobelco': 'kobelco кобелко', 'Sany': 'sany сани',
+  'Liebherr': 'liebherr либхер', 'JCB': 'jcb джисиби', 'Case': 'case кейс', 'New Holland': 'holland холланд', 'SDLG': 'sdlg', 'LiuGong': 'liugong люгонг', 'Lonking': 'lonking лонкинг', 'Zoomlion': 'zoomlion зумлион', 'Sumitomo': 'sumitomo сумитомо', 'Kubota': 'kubota кубота', 'Yanmar': 'yanmar янмар', 'Takeuchi': 'takeuchi такеучи',
+  'Terex': 'terex терекс', 'John Deere': 'deere дир', 'Bobcat': 'bobcat бобкэт бобкет', 'Manitou': 'manitou маниту', 'Lovol': 'lovol ловол', 'XGMA': 'xgma', 'Changlin': 'changlin чанглин',
+  'Shantui': 'shantui шантуй', 'ЧТЗ': 'чтз т130 т170 б10', 'ДТ-75': 'дт75', 'ДЗ-98': 'дз98', 'ЭО': 'эо2621 эо3323',
+  'Ивановец': 'ивановец ивановский', 'Клинцы': 'клинцы клинцовский', 'Челябинец': 'челябинец', 'Галичанин': 'галичанин', 'Угличмаш': 'угличмаш', 'Kato': 'kato като', 'Tadano': 'tadano тадано', 'Grove': 'grove гроув',
+  'Palfinger': 'palfinger палфингер', 'Fassi': 'fassi фасси', 'Hiab': 'hiab хиаб', 'Unic': 'unic юник', 'Kanglim': 'kanglim канглим', 'Dongyang': 'dongyang донгянг', 'Soosan': 'soosan сусан', 'HKTC': 'hktc',
+  'JLG': 'jlg', 'Genie': 'genie джини', 'Haulotte': 'haulotte', 'Dingli': 'dingli',
+  'Bomag': 'bomag бомаг', 'Hamm': 'hamm хамм', 'Dynapac': 'dynapac динапак', 'Ammann': 'ammann амманн', 'Sakai': 'sakai сакай', 'Wacker Neuson': 'wacker вакер', 'Раскат': 'раскат', 'Vögele': 'vogele voegele фогель', 'Wirtgen': 'wirtgen виртген', 'АСФ': 'асф',
+  'Putzmeister': 'putzmeister путцмейстер', 'Schwing': 'schwing швинг', 'CIFA': 'cifa чифа',
+  'МТЗ (Беларус)': 'мтз mtz беларус belarus', 'ЮМЗ': 'юмз', 'Т-40': 'т40', 'Т-25': 'т25', 'Кировец': 'кировец к700 к701', 'Massey Ferguson': 'massey ferguson фергюсон', 'Claas': 'claas клаас', 'YTO': 'yto',
+  'Furukawa': 'furukawa фурукава', 'Delta': 'delta дельта', 'MSB': 'msb', 'Impulse': 'impulse импульс', 'Atlas Copco': 'copco копко', 'Vermeer': 'vermeer вермеер', 'Ditch Witch': 'ditch', 'ЭТЦ': 'этц',
+  'Cummins': 'cummins камминз каминс', 'Perkins': 'perkins перкинс', 'FG Wilson': 'wilson вилсон', 'SDMO': 'sdmo', 'Aksa': 'aksa акса', 'Weichai': 'weichai вейчай', 'Ricardo': 'ricardo рикардо', 'Honda': 'honda хонда',
+  'Krone': 'krone кроне', 'Schmitz': 'schmitz шмитц', 'Kögel': 'kogel когель', 'CIMC': 'cimc', 'ЧМЗАП': 'чмзап',
 };
 const BRAND_OTHER = 'Другая', BRANDS_SHORT = 8;
-const BRANDS = { dump: [...Object.keys(BRAND_NAMES), BRAND_OTHER] }; // у каких видов техники спрашиваем марку
+const TRUCKS = 'Howo|Shacman|КамАЗ|FAW|Dongfeng|МАЗ|ЗИЛ|ГАЗ-53|КрАЗ|Урал|БелАЗ|Sitrak|Foton|JAC|Beiben|Hongyan|Dayun|XCMG|Isuzu|Hino|Mitsubishi Fuso|Hyundai|Daewoo|Mercedes-Benz|MAN|Volvo|Scania|DAF|Iveco|Renault|Ford|Tatra';
+const DIGGERS = 'Hitachi|Komatsu|Caterpillar|Hyundai|Doosan|Volvo|Kobelco|Sany|XCMG|JCB|Liebherr|LiuGong|Lonking|Zoomlion|SDLG|Shantui|Sumitomo|Case|New Holland|Terex|John Deere|Daewoo';
+const CHASSIS = TRUCKS.replace('|БелАЗ', '');
+// У каких видов техники спрашиваем марку: сначала те, что у нас встречаются чаще
+const BRANDS = Object.fromEntries(Object.entries({
+  dump: TRUCKS,
+  excavator: DIGGERS,
+  wheel_excavator: 'Hyundai|Doosan|Hitachi|Komatsu|Volvo|Caterpillar|JCB|Sany|' + DIGGERS + '|ЭО',
+  mini_excavator: 'Komatsu|Kubota|Yanmar|Takeuchi|Hitachi|Bobcat|JCB|Caterpillar|Sany|XCMG|Hyundai|Doosan|Volvo|Kobelco|Zoomlion|LiuGong|Wacker Neuson|Case|Lonking',
+  backhoe: 'JCB|Caterpillar|Case|МТЗ (Беларус)|New Holland|Terex|Komatsu|Volvo|XCMG|John Deere|Hyundai|ЮМЗ|ЭО',
+  loader: 'SDLG|XCMG|LiuGong|Lonking|Shantui|Zoomlion|Lovol|Sany|XGMA|Changlin|Caterpillar|Komatsu|Volvo|Hyundai|Doosan|JCB|Hitachi|Liebherr|Case|Foton|Manitou',
+  mini_loader: 'Bobcat|JCB|Caterpillar|Case|New Holland|John Deere|XCMG|SDLG|Sany|LiuGong|Lonking|Komatsu|Hyundai|Doosan|Manitou|Volvo',
+  crane: 'Ивановец|XCMG|Zoomlion|Sany|Клинцы|Челябинец|Галичанин|Угличмаш|Kato|Tadano|Grove|Liebherr|Terex|КамАЗ|МАЗ|КрАЗ|Урал|ЗИЛ|Howo|Dongfeng',
+  bulldozer: 'Shantui|ЧТЗ|Komatsu|Caterpillar|ДТ-75|Liebherr|SDLG|XCMG|Zoomlion|LiuGong|John Deere|Case|New Holland',
+  manipulator: 'Hyundai|Isuzu|Hino|КамАЗ|Daewoo|Howo|Dongfeng|МАЗ|Palfinger|Unic|Tadano|Kanglim|Dongyang|Soosan|Fassi|Hiab|HKTC|XCMG|Mitsubishi Fuso|MAN|Mercedes-Benz|Volvo|Foton|JAC|FAW|ЗИЛ|ГАЗ-53|Урал',
+  lift: 'ЗИЛ|ГАЗ-53|КамАЗ|Isuzu|Hyundai|Hino|Газель|JAC|JLG|Genie|Haulotte|Dingli|XCMG|Zoomlion|Foton|Dongfeng|Mitsubishi Fuso|Mercedes-Benz|МАЗ|Урал',
+  grader: 'ДЗ-98|XCMG|SDLG|Shantui|LiuGong|Caterpillar|Komatsu|Volvo|ЧТЗ|Sany|John Deere|Case|New Holland|Terex',
+  roller: 'XCMG|Bomag|Hamm|Dynapac|Shantui|SDLG|LiuGong|Sany|Zoomlion|Caterpillar|Volvo|Ammann|Sakai|JCB|Lonking|Case|Wirtgen|Wacker Neuson|Раскат',
+  paver: 'Vögele|XCMG|Sany|Dynapac|Bomag|Volvo|Caterpillar|Ammann|АСФ|Zoomlion|Sumitomo|SDLG',
+  milling: 'Wirtgen|Bomag|XCMG|Caterpillar|Sany|Dynapac|Volvo|Zoomlion',
+  mixer: CHASSIS + '|Sany|Zoomlion',
+  concrete_pump: 'Putzmeister|Schwing|Sany|Zoomlion|XCMG|CIFA|Howo|КамАЗ|Hyundai|Isuzu|Mercedes-Benz|MAN|Volvo|Daewoo|Foton|Shacman',
+  cement: CHASSIS, truck: CHASSIS.replace('ГАЗ-53|', 'ГАЗ-53|Газель|') + '|Volkswagen', container: CHASSIS,
+  lowboy: CHASSIS + '|Krone|Schmitz|Kögel|CIMC|ЧМЗАП',
+  tow: 'Isuzu|Hyundai|Mercedes-Benz|Hino|Газель|JAC|Mitsubishi Fuso|МАЗ|' + CHASSIS + '|Volkswagen',
+  tank: 'ГАЗ-53|ЗИЛ|КамАЗ|МАЗ|' + CHASSIS, fuel: 'КамАЗ|МАЗ|ЗИЛ|ГАЗ-53|' + CHASSIS, garbage: 'КамАЗ|МАЗ|ЗИЛ|ГАЗ-53|' + CHASSIS,
+  tractor: 'МТЗ (Беларус)|ЮМЗ|Т-40|Т-25|ДТ-75|Кировец|John Deere|New Holland|Massey Ferguson|Case|Claas|YTO|Foton|Lovol|Dongfeng|Kubota|Yanmar',
+  hammer: 'Furukawa|MSB|Soosan|Delta|Impulse|Atlas Copco|Komatsu|Caterpillar|Hitachi|Hyundai|JCB|МТЗ (Беларус)',
+  drill: 'Isuzu|КамАЗ|ГАЗ-53|ЗИЛ|Hyundai|Hino|Урал|МТЗ (Беларус)|Bobcat|JCB|Kanglim|Dongyang|Soosan|Tadano|XCMG|Delta',
+  trencher: 'ЭТЦ|Vermeer|Ditch Witch|МТЗ (Беларус)|Bobcat|Case',
+  generator: 'Cummins|Perkins|FG Wilson|SDMO|Aksa|Caterpillar|Weichai|Ricardo|Doosan|Volvo|Atlas Copco|Komatsu|Kubota|Yanmar|Honda|Hyundai',
+}).map(([k, v]) => [k, [...new Set(v.split('|')), BRAND_OTHER]]));
 // Латинские буквы, похожие на русские, считаем русскими: «Ховo» пишут и так
 const oneAlphabet = (w) => w.replace(/[aceopxy]/g, (c) => 'асеорху'['aceopxy'.indexOf(c)]);
 const BRAND_WORDS = new Map(Object.entries(BRAND_NAMES).flatMap(([name, all]) => all.split(' ').map((w) => [oneAlphabet(w), name])));
@@ -920,9 +967,11 @@ function brandOfWord(word) {
   for (const [x, name] of BRAND_WORDS) if (x.length >= 5 && w.startsWith(x)) return name;
   return '';
 }
-const brandsIn = (text) => [...new Set(searchWords(text).map(brandOfWord).filter(Boolean))];
+// «Т-40», «ДТ 75», «ДЗ-98» пишут через дефис или пробел: склеиваем с номером
+const gluedModels = (s) => String(s || '').replace(/ö/gi, 'o').replace(/(^|(?<!\d\s*)[^a-zа-яё0-9])(т|дт|дз|к|б|эо)[\s-]+(\d{2,4})(?!\d)/gi, (m, a, x, n) => (brandOfWord((x + n).toLowerCase()) ? a + x + n : m));
+const brandsIn = (text) => [...new Set(searchWords(gluedModels(text)).map(brandOfWord).filter(Boolean))];
 // Марку выбрал владелец, а если нет — узнаём по названию
-const brandOf = (l) => (BRANDS[l.category] ? l.brand || brandsIn(l.title)[0] || '' : '');
+const brandOf = (l) => (BRANDS[l.category] ? l.brand || brandsIn(l.title).find((b) => BRANDS[l.category].includes(b)) || '' : '');
 const readBrand = (category, v) => (BRANDS[category]?.includes(v) ? v : '');
 // Число правок между словами (пропуск, лишняя, чужая или переставленная буква)
 function typos(a, b) {
@@ -1025,7 +1074,7 @@ app.get('/api/suggest', (req, res) => res.json(suggestCats(req.query.q).slice(0,
 
 // Сначала ищем точно, и только если ничего нет — смягчаем: кыргызские окончания, начало слова, опечатки, вид техники
 function searchListings(list, q) {
-  let words = searchWords(q);
+  let words = searchWords(gluedModels(q));
   const main = words.filter((w) => !STOP_WORDS.has(w));
   if (main.length) words = main;
   // «@Howo» — марка, в объявлении она может быть написана иначе
@@ -1051,7 +1100,8 @@ function searchListings(list, q) {
     if (found.length) return found.map((d) => d.l);
   }
   // Искали марку, а её нет: другие марки не подсовываем
-  if (words.some((w) => w[0] === '@')) return [];
+  // («бобкэт» и «МТЗ» говорят и про сам вид техники)
+  if (words.some((w) => w[0] === '@' && !['@Bobcat', '@МТЗ (Беларус)'].includes(w))) return [];
   // В тексте такого нет: показываем технику, которая подходит для этой работы
   return docs.filter((d) => guess.includes(d.l.category) && cities.every((c) => d.w.includes(c))).map((d) => d.l);
 }
