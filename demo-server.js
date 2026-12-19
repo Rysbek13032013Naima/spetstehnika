@@ -1,4 +1,4 @@
-window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Автоцистерна\":\"Автоцистерна\",\"Бензовоз\":\"Бензин ташуучу\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
+window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Портер (малый грузовик)\":\"Портер (чакан жүк ташуучу)\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Автоцистерна\":\"Автоцистерна\",\"Бензовоз\":\"Бензин ташуучу\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
 // Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
 // Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
 (function () {
@@ -204,6 +204,7 @@ const BASE_CATEGORIES = [
   { id: 'mixer', name: 'Автомиксер', icon: '🌀' },
   { id: 'concrete_pump', name: 'Бетононасос', icon: '🧱' },
   { id: 'cement', name: 'Цементовоз', icon: '🚛' },
+  { id: 'porter', name: 'Портер (малый грузовик)', icon: '🚚' },
   { id: 'truck', name: 'Грузовик', icon: '🚚' },
   { id: 'lowboy', name: 'Трал', icon: '🚛' },
   { id: 'container', name: 'Контейнеровоз', icon: '📦' },
@@ -647,7 +648,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ boreCats: BORE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ bodies: BODIES, boreCats: BORE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -925,7 +926,8 @@ const BRAND_NAMES = {
   'МТЗ (Беларус)': 'мтз mtz беларус belarus', 'ЮМЗ': 'юмз', 'Т-40': 'т40', 'Т-25': 'т25', 'Кировец': 'кировец к700 к701', 'Massey Ferguson': 'massey ferguson фергюсон', 'Claas': 'claas клаас', 'YTO': 'yto',
   'Furukawa': 'furukawa фурукава', 'Delta': 'delta дельта', 'MSB': 'msb', 'Impulse': 'impulse импульс', 'Atlas Copco': 'copco копко', 'Vermeer': 'vermeer вермеер', 'Ditch Witch': 'ditch', 'ЭТЦ': 'этц',
   'Cummins': 'cummins камминз каминс', 'Perkins': 'perkins перкинс', 'FG Wilson': 'wilson вилсон', 'SDMO': 'sdmo', 'Aksa': 'aksa акса', 'Weichai': 'weichai вейчай', 'Ricardo': 'ricardo рикардо', 'Honda': 'honda хонда',
-  'Krone': 'krone кроне', 'Schmitz': 'schmitz шмитц', 'Kögel': 'kogel когель', 'CIMC': 'cimc', 'ЧМЗАП': 'чмзап', 'Bauer': 'bauer бауэр бауер', 'УРБ': 'урб', 'Soilmec': 'soilmec соилмек', 'Casagrande': 'casagrande касагранде',
+  'Krone': 'krone кроне', 'Schmitz': 'schmitz шмитц', 'Kögel': 'kogel когель', 'CIMC': 'cimc', 'ЧМЗАП': 'чмзап', 'Bauer': 'bauer бауэр бауер', 'УРБ': 'урб', 'Kia': 'kia киа кия', 'Toyota': 'toyota тойота', 'Nissan': 'nissan ниссан нисан', 'Mazda': 'mazda мазда', 'Fiat': 'fiat фиат', 'УАЗ': 'уаз uaz', 'Changan': 'changan чанган', 'JMC': 'jmc',
+  'Soilmec': 'soilmec соилмек', 'Casagrande': 'casagrande касагранде',
 };
 const BRAND_OTHER = 'Другая', BRANDS_SHORT = 8;
 const TRUCKS = 'Howo|Shacman|КамАЗ|FAW|Dongfeng|МАЗ|ЗИЛ|ГАЗ-53|КрАЗ|Урал|БелАЗ|Sitrak|Foton|JAC|Beiben|Hongyan|Dayun|XCMG|Isuzu|Hino|Mitsubishi Fuso|Hyundai|Daewoo|Mercedes-Benz|MAN|Volvo|Scania|DAF|Iveco|Renault|Ford|Tatra';
@@ -943,6 +945,7 @@ const BRANDS = Object.fromEntries(Object.entries({
   crane: 'Ивановец|XCMG|Zoomlion|Sany|Клинцы|Челябинец|Галичанин|Угличмаш|Kato|Tadano|Grove|Liebherr|Terex|КамАЗ|МАЗ|КрАЗ|Урал|ЗИЛ|Howo|Dongfeng',
   bulldozer: 'Shantui|ЧТЗ|Komatsu|Caterpillar|ДТ-75|Liebherr|SDLG|XCMG|Zoomlion|LiuGong|John Deere|Case|New Holland',
   manipulator: 'Hyundai|Isuzu|Hino|КамАЗ|Daewoo|Howo|Dongfeng|МАЗ|Palfinger|Unic|Tadano|Kanglim|Dongyang|Soosan|Fassi|Hiab|HKTC|XCMG|Mitsubishi Fuso|MAN|Mercedes-Benz|Volvo|Foton|JAC|FAW|ЗИЛ|ГАЗ-53|Урал',
+  porter: 'Hyundai|Kia|Газель|Isuzu|Mitsubishi Fuso|Toyota|Mercedes-Benz|Ford|JAC|Foton|Nissan|Mazda|Hino|Volkswagen|Fiat|Iveco|Dongfeng|FAW|Changan|JMC|УАЗ|Renault',
   grab_truck: 'DAF|MAN|Volvo|Scania|Mercedes-Benz|Howo|КамАЗ|' + CHASSIS + '|Palfinger|Fassi|Hiab',
   lift: 'ЗИЛ|ГАЗ-53|КамАЗ|Isuzu|Hyundai|Hino|Газель|JAC|JLG|Genie|Haulotte|Dingli|XCMG|Zoomlion|Foton|Dongfeng|Mitsubishi Fuso|Mercedes-Benz|МАЗ|Урал',
   grader: 'ДЗ-98|XCMG|SDLG|Shantui|LiuGong|Caterpillar|Komatsu|Volvo|ЧТЗ|Sany|John Deere|Case|New Holland|Terex',
@@ -974,8 +977,14 @@ function brandOfWord(word) {
 // «Т-40», «ДТ 75», «ДЗ-98» пишут через дефис или пробел: склеиваем с номером
 const gluedModels = (s) => String(s || '').replace(/ö/gi, 'o').replace(/(^|(?<!\d\s*)[^a-zа-яё0-9])(т|дт|дз|к|б|эо)[\s-]+(\d{2,4})(?!\d)/gi, (m, a, x, n) => (brandOfWord((x + n).toLowerCase()) ? a + x + n : m));
 const brandsIn = (text) => [...new Set(searchWords(gluedModels(text)).map(brandOfWord).filter(Boolean))];
+// По модели марку ставим объявлению, а в поиске «спринтер» — это не любой Mercedes
+const MODEL_BRANDS = [[/бонго|bongo/i, 'Kia'], [/спринтер|sprinter/i, 'Mercedes-Benz'], [/транзит|transit/i, 'Ford'], [/кантер|canter/i, 'Mitsubishi Fuso'], [/эльф|\belf\b/i, 'Isuzu'], [/дукато|ducato/i, 'Fiat']];
+const modelBrand = (l) => (l.category === 'porter' && MODEL_BRANDS.find(([re]) => re.test(l.title))?.[1]) || '';
+// Кузов малого грузовика
+const BODIES = { porter: ['Открытый борт', 'Тент', 'Будка', 'Рефрижератор'] };
+const readBody = (category, v) => (BODIES[category]?.includes(v) ? v : '');
 // Марку выбрал владелец, а если нет — узнаём по названию
-const brandOf = (l) => (BRANDS[l.category] ? l.brand || brandsIn(l.title).find((b) => BRANDS[l.category].includes(b)) || '' : '');
+const brandOf = (l) => (BRANDS[l.category] ? l.brand || brandsIn(l.title).find((b) => BRANDS[l.category].includes(b)) || modelBrand(l) : '');
 const readBrand = (category, v) => (BRANDS[category]?.includes(v) ? v : '');
 // Число правок между словами (пропуск, лишняя, чужая или переставленная буква)
 function typos(a, b) {
@@ -996,7 +1005,7 @@ function similar(q, w) {
 const ALIASES = {
   excavator: 'гусеница hitachi komatsu', wheel_excavator: 'колесный пневмоколесный', mini_excavator: 'миниэкскаватор', backhoe: 'jcb джисиби', loader: 'фронтальный', mini_loader: 'минипогрузчик бобкэт bobcat', crane: 'кран', dump: 'камаз howo хово',
   bulldozer: 'shantui шантуй', manipulator: 'кран', lift: 'вышка люлька', paver: 'укладчик', milling: 'фреза', mixer: 'миксер бетономиксер бетономешалка бетоновоз', concrete_pump: 'насос', truck: 'бортовой камаз фура',
-  lowboy: 'низкорамник тягач', tank: 'цистерна водовоз ассенизатор', fuel: 'топливозаправщик', garbage: 'мусор', tractor: 'мтз беларус', hammer: 'отбойник гидромолоток', drill: 'бур', drill_rig: 'бур буровая бурилка урб скважина', grab_truck: 'ломовоз клешня', trencher: 'траншея', generator: 'электростанция',
+  lowboy: 'низкорамник тягач', tank: 'цистерна водовоз ассенизатор', fuel: 'топливозаправщик', garbage: 'мусор', porter: 'porter бонго bongo спринтер sprinter кантер canter эльф газель транзит малотоннажник', tractor: 'мтз беларус', hammer: 'отбойник гидромолоток', drill: 'бур', drill_rig: 'бур буровая бурилка урб скважина', grab_truck: 'ломовоз клешня', trencher: 'траншея', generator: 'электростанция',
 };
 const LAYOUT = Object.fromEntries([..."qwertyuiop[]asdfghjkl;'zxcvbnm,."].map((c, i) => [c, 'йцукенгшщзхъфывапролджэячсмитьбю'[i]]));
 const LATIN = { shch: 'щ', sh: 'ш', ch: 'ч', zh: 'ж', kh: 'х', ts: 'ц', yu: 'ю', ya: 'я', a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'ж', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', q: 'к', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', w: 'в', x: 'кс', y: 'й', z: 'з' };
@@ -1011,7 +1020,7 @@ const TASKS = [
   ['поднять плита плиты перекрытие балка которуу которгуч', ['crane', 'manipulator']], ['высота фасад вывеска бийик бийиктик', ['lift']],
   ['асфальт дорога жол', ['paver', 'roller', 'grader', 'milling']], ['планировка ровнять выровнять тегиздоо туздоо', ['bulldozer', 'grader', 'mini_loader']],
   ['утрамбовать уплотнить тыгыздоо', ['roller']], ['вода полив суу септик туалет канализация ажаткана даараткана', ['tank']],
-  ['солярка бензин топливо дизель куйуучу', ['fuel']], ['перевозка груз переезд доставка ташуу кочуу', ['truck', 'manipulator']],
+  ['солярка бензин топливо дизель куйуучу', ['fuel']], ['перевозка груз переезд доставка мебель вещи ташуу кочуу кочуруу эмерек', ['porter', 'truck', 'manipulator']],
   ['буксир эвакуация сломалась бузулду', ['tow']], ['свет электричество жарык', ['generator']],
   ['снос демонтаж ломать бузуу талкалоо', ['hammer', 'excavator']], ['столб забор свая мамы тосмо', ['drill', 'drill_rig']], ['скважина скважины бурение бурить пробурить кудук бургулоо', ['drill_rig', 'drill']],
   ['пахать огород айдоо талаа', ['tractor']], ['металлолом темир бревно жыгач', ['grab_truck', 'grapple', 'manipulator']],
@@ -1087,7 +1096,7 @@ function searchListings(list, q) {
   const docs = list.map((l) => {
     const c = CATEGORIES.find((x) => x.id === l.category) || { name: '' };
     const text = [l.title, l.description, brandOf(l)].join(' ');
-    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, c.name, kyName(c), l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, c.name, kyName(c), l.body, KY_DICT[l.body], l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
@@ -1113,6 +1122,7 @@ function searchListings(list, q) {
 // Порядок важен: сначала точные названия, потом общие. Побеждает слово, которое стоит в названии раньше
 const CAT_HINTS = [
   ['backhoe', /экскаватор\S* погрузчик|петуш|экскаватор жук тиегич/], ['mini_excavator', /мини ?экскаватор/], ['wheel_excavator', /(пневмо)?колесн\S* экскаватор(?! погрузчик)|экскаватор(?! погрузчик).* (пневмо)?колесн|экскаватор на колес|донголокту\S* экскаватор/], ['mini_loader', /мини ?погрузчик|мини жук тиегич|бобк[эе]т|bobcat/],
+  ['porter', / (портер|porter|бонго|bongo|спринтер|sprinter|кантер|canter|газель|малотоннаж|чакан жук|малый грузовик|мини ?грузовик)(?!.*(манипулятор|вышк|эвакуатор|самосвал|цистерн|водовоз|ассенизатор))/],
   ['grab_truck', /самосвал\S* (с )?(грейфер|манипулятор|клешн|кран)|грейфер\S* (самосвал|грузовик)|ломовоз/], ['drill_rig', /буров|бурилк| урб ?\d| скважин|бургулоо/],
   ['manipulator', /(авто)?кран\S* манипулятор|манипулятор/], ['concrete_pump', /(авто)?бетононасос/], ['mixer', /(авто|бетоно)?миксер|бетоно(мешал|воз)/], ['cement', /цементовоз/],
   ['crane', /автокран| кран/], ['dump', /самосвал/], ['bulldozer', /бульдозер/], ['lift', /(авто)?вышк/], ['grader', /(авто)?грейдер/], ['roller', / каток| катка| катк/],
@@ -1139,13 +1149,13 @@ function guessCategory(title) {
 }
 const KY_PER = { 'час': 'саатына', 'смена': 'сменасына', 'день': 'күнүнө', 'рейс': 'рейсине', 'м³': '1 м³ үчүн', 'метр': 'метрине', 'тонна': 'тоннасына' };
 // Описание без ИИ: только то, что человек уже указал
-function plainDescription({ title, deal, city, price, unit, tons, bore, ky }) {
+function plainDescription({ title, deal, city, price, unit, tons, bore, body, ky }) {
   const d = boreSize(bore || {}), m = bore?.boreDepth ? String(bore.boreDepth).replace('.', ',') : '';
   const t = tons ? String(tons).replace('.', ',') : '';
   const sum = price ? price.toLocaleString('ru-RU').replace(/\s/g, ' ') + ' сом' : '';
   return ky
-    ? `${title}. ${deal === 'sale' ? 'Сатылат' : 'Ижарага берилет'}, ${city} шаары.${t ? ` Тоннажы: ${t} т.` : ''}${d ? ` Бургунун диаметри: ${d} мм.` : ''}${m ? ` Бургулоо тереңдиги: ${m} м чейин.` : ''}${sum ? ` Баасы: ${deal === 'sale' ? '' : KY_PER[unit] + ' '}${sum}.` : ' Баасы келишим боюнча.'} Толук маалыматты телефон аркылуу тактаңыз.`
-    : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${t ? ` Тоннаж: ${t} т.` : ''}${d ? ` Диаметр бура: ${d} мм.` : ''}${m ? ` Глубина бурения: до ${m} м.` : ''}${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
+    ? `${title}. ${deal === 'sale' ? 'Сатылат' : 'Ижарага берилет'}, ${city} шаары.${body ? ` Кузову: ${(KY_DICT[body] || body).toLowerCase()}.` : ''}${t ? ` Тоннажы: ${t} т.` : ''}${d ? ` Бургунун диаметри: ${d} мм.` : ''}${m ? ` Бургулоо тереңдиги: ${m} м чейин.` : ''}${sum ? ` Баасы: ${deal === 'sale' ? '' : KY_PER[unit] + ' '}${sum}.` : ' Баасы келишим боюнча.'} Толук маалыматты телефон аркылуу тактаңыз.`
+    : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${body ? ` Кузов: ${body.toLowerCase()}.` : ''}${t ? ` Тоннаж: ${t} т.` : ''}${d ? ` Диаметр бура: ${d} мм.` : ''}${m ? ` Глубина бурения: до ${m} м.` : ''}${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
 }
 app.get('/api/guess-category', (req, res) => res.json({ category: guessCategory(String(req.query.title || '').slice(0, 100)) }));
 // Фото для ИИ: уменьшаем, вместе с этим пропадают скрытые данные снимка (место съёмки, телефон)
@@ -1162,7 +1172,7 @@ app.post('/api/describe', requireAuth, async (req, res) => {
   if (!title && !b.photo) return res.status(400).json({ error: 'Сначала укажите название' });
   const category = CATEGORIES.some((c) => c.id === b.category) ? b.category : guessCategory(title);
   const f = { title, deal: b.deal === 'sale' ? 'sale' : 'rent', city: CITIES.includes(b.city) ? b.city : CITIES[0], price: Math.max(0, Math.round(Number(b.price)) || 0),
-    unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', tons: readTons(b.tons) || 0, bore: readBore({ ...b, category: b.category || 'drill' }), ky: req.headers['x-lang'] === 'ky' };
+    unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', tons: readTons(b.tons) || 0, bore: readBore({ ...b, category: b.category || 'drill' }), body: readBody('porter', b.body), ky: req.headers['x-lang'] === 'ky' };
   const notes = String(b.notes || '').trim().slice(0, 1000);
   const key = 'ai:' + u.id;
   // Бесплатный ИИ — только для номеров Кыргызстана: в Европе правила Google требуют платный тариф
@@ -1171,7 +1181,7 @@ app.post('/api/describe', requireAuth, async (req, res) => {
     if (title || image) {
       hit(key, 60 * 60e3);
       const noPhone = (s) => s.replace(/\+?\d[\d\s()-]{7,}\d/g, '').replace(/\S+@\S+/g, '');
-      const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`, f.tons && `Тоннаж: ${f.tons} т`, f.bore && boreSize(f.bore) && `Диаметр бура: ${boreSize(f.bore)} мм`, f.bore?.boreDepth && `Глубина бурения: до ${f.bore.boreDepth} м`,
+      const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`, f.body && `Кузов: ${f.body}`, f.tons && `Тоннаж: ${f.tons} т`, f.bore && boreSize(f.bore) && `Диаметр бура: ${boreSize(f.bore)} мм`, f.bore?.boreDepth && `Глубина бурения: до ${f.bore.boreDepth} м`,
         f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
       try {
         const r = await ai.describe({ facts, image, lang: f.ky ? 'ky' : 'ru', categories: CATEGORIES.filter((c) => !c.hidden) });
@@ -1262,7 +1272,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
     id: id(), ownerId: u.id, title, category: b.category, city: b.city,
     deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
-    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, brand: readBrand(b.category, b.brand), ...bore,
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, brand: readBrand(b.category, b.brand), body: readBody(b.category, b.body), ...bore,
     place: readPlace(b.place), photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
   };
   db.listings.push(l); save();
@@ -1287,7 +1297,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
   const bore = readBore(b, l);
   if (!bore) return res.status(400).json({ error: BORE_ERROR });
   Object.assign(l, {
-    title, tons, ...bore, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
+    title, tons, body: readBody(b.category, b.body === undefined ? l.body : b.body), ...bore, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
     place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, Math.max(limits(req.user).photos, l.photos.length)), updatedAt: now(),

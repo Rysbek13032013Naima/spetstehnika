@@ -8,7 +8,7 @@ const testPay = () => !!ME?.payTest;
 const canPay = () => !IOS_APP && (!!META?.pay || testPay());
 const testNote = () => testPay() ? '<div class="probar">🧪 Тестовый режим Finik: оплату видите только вы</div>' : '';
 if (IOS_APP) document.documentElement.classList.add('ios-app');
-const state = { q: '', category: '', brand: '', tons: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
+const state = { q: '', category: '', brand: '', body: '', tons: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
@@ -320,6 +320,7 @@ const pwCheck = (f) => !PW_RULES.every(([fn]) => fn(f.password.value)) ? 'Пар
 // ---------- Карточка объявления ----------
 const tonsText = (n) => String(n).replace('.', ',');
 const brandTag = (l) => l.brand && l.brand !== 'Другая' ? `<span class="tag notr">${esc(l.brand)}</span>` : '';
+const bodyTag = (l) => l.body ? `<span class="tag">${esc(l.body)}</span>` : '';
 // Бурение: диаметр бура и глубина
 const boreSize = (l) => [...new Set([l.boreFrom, l.boreTo].filter(Boolean))].map(tonsText).join('–');
 const boreTag = (l) => (boreSize(l) ? `<span class="tag">⌀ ${boreSize(l)} мм</span>` : '') + (l.boreDepth ? `<span class="tag">Глубина до ${tonsText(l.boreDepth)} м</span>` : '');
@@ -340,7 +341,7 @@ function cardHtml(l) {
     <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="${esc(l.title)}" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
-    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${tonsTag(l)}${boreTag(l)}
+    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}
     ${l.ownerRating?.count ? `<div class="rating sm" style="margin-top:4px"><span class="stars">★</span> ${l.ownerRating.avg.toFixed(1)} <span class="muted">(${l.ownerRating.count})</span></div>` : ''}</div></a>`;
 }
 
@@ -352,36 +353,48 @@ const tileName = (c) => c.name.split(' (')[0].replace(/^(Асфальто|Тра
 const CATS_SHORT = 7; // сколько видов техники видно на телефоне до «Показать все»
 // Марка и тоннаж: кнопки над списком, только те, для которых есть объявления
 const TONS = [{ id: 'to15', name: 'до 15 т', ok: (n) => n <= 15 }, { id: 'to25', name: '15–25 т', ok: (n) => n > 15 && n <= 25 }, { id: 'over25', name: 'больше 25 т', ok: (n) => n > 25 }];
-const byTons = (l, id) => !id || (l.tons > 0 && TONS.find((x) => x.id === id).ok(l.tons));
+const TONS_LIGHT = [{ id: 'to1', name: 'до 1 т', ok: (n) => n <= 1 }, { id: 'to2', name: '1–2 т', ok: (n) => n > 1 && n <= 2 }, { id: 'over2', name: 'больше 2 т', ok: (n) => n > 2 }]; // малые грузовики
+const FILTERS = {
+  brand: (l, v) => l.brand === v,
+  body: (l, v) => l.body === v,
+  tons: (l, v) => l.tons > 0 && [...TONS, ...TONS_LIGHT].find((x) => x.id === v).ok(l.tons),
+};
+const fits = (l, skip) => Object.keys(FILTERS).every((k) => k === skip || !state[k] || FILTERS[k](l, state[k]));
 function chipsHtml(list) {
   const names = META.brands?.[state.category];
   if (!names) return '';
-  const row = (k, all, items) => items.length ? `<div class="chips">${[{ id: '', name: all }, ...items].map((x) => `<button type="button" class="chip ${state[k] === x.id ? 'on' : ''}" data-f="${k}" data-v="${esc(x.id)}" aria-pressed="${state[k] === x.id}"><span>${esc(x.name)}</span>${x.n === undefined ? '' : ` <small>${x.n}</small>`}</button>`).join('')}</div>` : '';
-  const count = (arr, key, ok) => arr.map((x) => ({ ...x, n: list.filter((l) => ok(l, x.id)).length })).filter((x) => x.n || state[key] === x.id);
-  return row('brand', 'Все марки', count(names.map((b) => ({ id: b, name: b })), 'brand', (l, b) => l.brand === b && byTons(l, state.tons)))
-    + row('tons', 'Любой тоннаж', count(TONS, 'tons', (l, t) => byTons(l, t) && (!state.brand || l.brand === state.brand)));
+  const row = (k, all, arr) => {
+    const items = arr.map((x) => ({ ...x, n: list.filter((l) => fits(l, k) && FILTERS[k](l, x.id)).length })).filter((x) => x.n || state[k] === x.id);
+    return items.length ? `<div class="chips">${[{ id: '', name: all }, ...items].map((x) => `<button type="button" class="chip ${state[k] === x.id ? 'on' : ''}" data-f="${k}" data-v="${esc(x.id)}" aria-pressed="${state[k] === x.id}"><span>${esc(x.name)}</span>${x.n === undefined ? '' : ` <small>${x.n}</small>`}</button>`).join('')}</div>` : '';
+  };
+  const same = (arr) => arr.map((x) => ({ id: x, name: x }));
+  return row('brand', 'Все марки', same(names)) + row('body', 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', state.category === 'porter' ? TONS_LIGHT : TONS);
 }
 // Марка в форме: видна только у техники, где она есть. Популярные сразу, остальные по кнопке
-const brandField = (v = '') => `<div data-brandbox hidden><label>Марка</label><input type="hidden" name="brand" value="${esc(v)}"><div class="pick" data-brands></div></div>`;
+const brandField = (l = {}) => [['brand', 'Марка'], ['body', 'Кузов']].map(([k, name]) => `<div data-pick="${k}" hidden><label>${name}</label><input type="hidden" name="${k}" value="${esc(l[k] || '')}"><div class="pick"></div></div>`).join('');
 function bindBrand(form, changed = () => {}) {
-  const box = form.querySelector('[data-brandbox]'), pick = box.querySelector('[data-brands]'), val = form.elements.brand;
-  let open = false;
-  const draw = () => {
-    const names = META.brands?.[form.category.value] || [];
-    box.hidden = !names.length;
-    form.querySelector('[data-borebox]').hidden = !META.boreCats?.includes(form.category.value);
-    if (!names.includes(val.value)) val.value = '';
-    pick.innerHTML = names.filter((b, i) => open || i < META.brandsShort || b === val.value).map((b) => `<button type="button" class="chip ${b === val.value ? 'on' : ''}" data-b="${esc(b)}" aria-pressed="${b === val.value}">${esc(b)}</button>`).join('')
-      + (open || !names.length ? '' : '<button type="button" class="chip" data-more>Ещё марки ▾</button>');
-  };
-  pick.onclick = (e) => {
-    const b = e.target.closest('.chip'); if (!b) return;
-    if ('more' in b.dataset) open = true; else { val.value = val.value === b.dataset.b ? '' : b.dataset.b; changed(); }
-    draw();
-  };
-  form.category.addEventListener('change', draw);
-  draw();
-  return draw;
+  const draws = [['brand', () => META.brands], ['body', () => META.bodies]].map(([k, all]) => {
+    const box = form.querySelector(`[data-pick="${k}"]`), pick = box.querySelector('.pick'), val = form.elements[k];
+    let open = false;
+    const draw = () => {
+      const names = all()?.[form.category.value] || [];
+      box.hidden = !names.length;
+      if (!names.includes(val.value)) val.value = '';
+      const shown = names.filter((b, i) => open || i < META.brandsShort || b === val.value);
+      pick.innerHTML = shown.map((b) => `<button type="button" class="chip ${b === val.value ? 'on' : ''}" data-b="${esc(b)}" aria-pressed="${b === val.value}">${esc(b)}</button>`).join('')
+        + (shown.length < names.length ? '<button type="button" class="chip" data-more>Ещё марки ▾</button>' : '');
+    };
+    pick.onclick = (e) => {
+      const b = e.target.closest('.chip'); if (!b) return;
+      if ('more' in b.dataset) open = true; else { val.value = val.value === b.dataset.b ? '' : b.dataset.b; changed(); }
+      draw();
+    };
+    return draw;
+  });
+  const drawAll = () => { draws.forEach((d) => d()); form.querySelector('[data-borebox]').hidden = !META.boreCats?.includes(form.category.value); };
+  form.category.addEventListener('change', drawAll);
+  drawAll();
+  return drawAll;
 }
 async function pageHome() {
   $app.innerHTML = `<div id="installSlot"></div>
@@ -404,7 +417,7 @@ async function pageHome() {
   const draw = () => {
     const box = document.getElementById('chips'); if (!box) return;
     box.innerHTML = chipsHtml(found);
-    const list = found.filter((l) => (!state.brand || l.brand === state.brand) && byTons(l, state.tons));
+    const list = found.filter((l) => fits(l));
     document.getElementById('list').innerHTML = list.length ? list.map(cardHtml).join('')
       : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
   };
@@ -418,7 +431,7 @@ async function pageHome() {
     tiles.forEach((x, i) => { x.classList.toggle('on', i === at); x.classList.toggle('hid', !open && i !== at && i > (at > CATS_SHORT ? CATS_SHORT - 1 : CATS_SHORT)); });
     all.textContent = open ? 'Свернуть ▴' : 'Показать все виды техники ▾'; all.setAttribute('aria-expanded', open);
   };
-  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.tons = ''; open = false; drawCats(); reload(); };
+  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.body = state.tons = ''; open = false; drawCats(); reload(); };
   all.onclick = () => { q.blur(); open = !open; drawCats(); };
   tiles.forEach((x) => x.onclick = () => pickCat(x.dataset.c));
   drawCats();
@@ -460,7 +473,7 @@ async function pageListing(id) {
       <div class="gallery">${gal}</div>${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(small(p))}" alt=""></button>`).join('')}</div>` : ''}
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
-      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${tonsTag(l)}${boreTag(l)}</p>${placeHtml(l.place)}
+      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}</p>${placeHtml(l.place)}
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
@@ -649,7 +662,7 @@ async function pageNew(params) {
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
       try {
-        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
         draft.clear('listing'); toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
         setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
@@ -917,7 +930,7 @@ function bindHelper(form, getDeal, photos, changed = () => {}) {
     b.disabled = true; b.textContent = photo ? 'Смотрим фото…' : 'Пишем…';
     try {
       const notes = area.value;
-      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, tons: form.tons.value, ...boreBody(form), notes, photo } });
+      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, tons: form.tons.value, ...boreBody(form), body: form.elements.body.value, notes, photo } });
       before = notes; undo.hidden = !before.trim();
       area.value = r.description; area.style.height = 'auto'; area.style.height = area.scrollHeight + 4 + 'px';
       if (!form.title.value.trim()) form.title.value = r.title;
@@ -945,7 +958,7 @@ async function pageEditListing(id) {
     <label>Фото (до ${Math.max(ME.limits.photos, l.photos.length)})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
-    ${brandField(l.brand)}${boreField(l)}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">
+    ${brandField(l)}${boreField(l)}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">
     ${placeField(l.place, ...PLACE_LISTING)}
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'], l.priceUnit || 'час')}</select></div></div>
@@ -959,7 +972,7 @@ async function pageEditListing(id) {
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/listing/' + id;
     } catch (err) { handleErr(err); }
   };
