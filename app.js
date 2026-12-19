@@ -1283,6 +1283,7 @@ async function pageProfile() {
     ${lp && lp.status === 'rejected' ? `<a class="probar" href="#/pay/${lp.id}" style="background:#fef2f2;border-color:#fecaca">❌ Оплата не подтверждена: ${esc(lp.reason)}. Нажмите, чтобы отправить код снова</a>` : ''}
     ${META.promo ? `<div class="probar"><span>🎁 PRO бесплатно на время запуска</span><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Что входит</a></div>` : u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
+    ${ME.telegram === 'off' ? '<div class="probar"><span>🔔 Узнавайте об откликах сразу: бот напишет вам в Telegram</span><button type="button" class="btn sm" id="tgOn" style="margin-left:auto">Подключить Telegram</button></div>' : ME.telegram === 'on' ? '<div class="probar"><span>✅ Уведомления в Telegram включены</span><button type="button" class="btn sm ghost" id="tgOff" style="margin-left:auto">Отключить</button></div>' : ''}
     ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a><a class="btn dark" href="#/cats" style="margin-bottom:12px">🚜 Админ: виды техники</a><a class="btn dark" href="#/tariff" style="margin-bottom:12px">💰 Админ: тарифы и акция</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
@@ -1338,6 +1339,9 @@ async function pageProfile() {
   document.getElementById('logout').onclick = async () => { await api('/api/auth/logout', { method: 'POST' }).catch(() => {}); localStorage.removeItem('token'); draft.clearAll(); ME = null; route(); };
   const ef = document.getElementById('ef'); if (ef) ef.onsubmit = async (e) => { e.preventDefault(); try { await api('/api/me', { method: 'POST', body: { email: e.target.email.value } }); await loadMe(); toast('Email сохранён'); } catch (err) { toast(err.message); } };
   const act = (sel, fn) => document.querySelectorAll(sel).forEach((b) => b.onclick = async () => { try { await fn(b); await loadMe(); pageProfile(); } catch (e) { handleErr(e); } });
+  const tgOn = document.getElementById('tgOn');
+  if (tgOn) tgOn.onclick = async () => { try { location.href = (await api('/api/me/telegram', { method: 'POST' })).url; } catch (e) { toast(e.message); } };
+  act('#tgOff', () => api('/api/me/telegram', { method: 'DELETE' }));
   act('[data-toggle]', (b) => api(`/api/listings/${b.dataset.toggle}/toggle`, { method: 'POST' }));
   act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
   document.querySelectorAll('[data-vip]').forEach((b) => b.onclick = () => vipSheet(b.dataset.vip));
@@ -1661,6 +1665,13 @@ async function checkVersion() {
 }
 document.addEventListener('input', () => { typed = true; });
 document.addEventListener('visibilitychange', checkVersion);
+// Вернулся из Telegram в профиль: сразу показываем, что уведомления включены
+document.addEventListener('visibilitychange', async () => {
+  const btn = document.getElementById('tgOn');
+  if (document.hidden || !btn) return;
+  await loadMe();
+  if (ME?.telegram === 'on' && btn.isConnected) pageProfile();
+});
 window.addEventListener('pageshow', checkVersion);
 setInterval(checkVersion, 5 * 60e3);
 window.addEventListener('hashchange', () => { if (updateSite(true)) return; typed = false; route(); checkVersion(); });

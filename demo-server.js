@@ -61,7 +61,7 @@ window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Ч
     },
     renameSync: (a, b) => { LS.setItem(KEY + b, LS.getItem(KEY + a)); LS.removeItem(KEY + a); },
   };
-  const notify = { telegramReady: () => false, sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false, sendSms: async () => ({ ok: false, error: 'demo' }), smsReady: () => false };
+  const notify = { telegramReady: () => false, botReady: () => false, sendEmail: async () => ({ ok: false, error: 'demo' }), emailReady: () => false, sendSms: async () => ({ ok: false, error: 'demo' }), smsReady: () => false };
 
   // --- Мини-Express
   function match(pattern, p) {
@@ -857,9 +857,57 @@ app.get('/api/me', requireAuth, (req, res) => {
     user: publicUser(u), limits: limits(u),
     usage: { listings: db.listings.filter((l) => l.ownerId === u.id && l.active).length, offersToday },
     stats: userStats(u.id), rating: ratingOf(u.id),
+    telegram: tgBot ? (u.tg ? 'on' : 'off') : '',
     favorites: u.favorites || [], payTest: finikTest(u),
     lastPayment: lastPayment && { id: lastPayment.id, status: lastPayment.status, reason: lastPayment.reason || '', amount: lastPayment.amount, refund: lastPayment.refund?.at > now() - 14 * DAY ? lastPayment.refund.amount : 0 },
   });
+});
+// --- Личные уведомления в Telegram: профиль → бот по одноразовой ссылке → «Запустить»
+let tgBot = ''; // имя бота; пусто — бот не подключён, кнопки в профиле нет
+const tgCodes = new Map(); // код из ссылки → { userId, ky, until }
+const TG_HOOK = '/api/telegram/webhook', tgSecret = () => sha('webhook:' + process.env.TELEGRAM_BOT_TOKEN);
+async function startBot(tries = 5) {
+  if (!notify.botReady()) return;
+  const me = await notify.telegram('getMe');
+  const site = String(process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || '').replace(/\/$/, '');
+  const hook = me.ok ? await notify.telegram('setWebhook', { url: site + TG_HOOK, secret_token: tgSecret(), allowed_updates: ['message', 'my_chat_member'] }) : me;
+  if (hook.ok) { tgBot = me.result.username; return console.log(`Telegram-бот: @${tgBot}`); }
+  console.error('[Telegram]', hook.error);
+  if (tries > 1) setTimeout(() => startBot(tries - 1), 60e3).unref?.();
+}
+// Пишем человеку на том языке, на котором он подключал бота. Заблокировал бота — отключаем
+async function tell(userId, ru, ky, link) {
+  const u = db.users.find((x) => x.id === userId);
+  if (!tgBot || !u?.tg || u.banned) return;
+  const r = await notify.sendTelegram((u.tgKy ? ky : ru) + '\n\n' + link, u.tg);
+  if (r.ok) return;
+  if (r.code === 403) { u.tg = ''; save(); } else console.error('[Telegram]', r.error);
+}
+app.post('/api/me/telegram', requireAuth, (req, res) => {
+  if (!tgBot) return res.status(503).json({ error: 'Telegram пока не подключён' });
+  for (const [k, c] of tgCodes) if (c.until < now() || c.userId === req.user.id) tgCodes.delete(k);
+  const code = crypto.randomBytes(16).toString('hex');
+  tgCodes.set(code, { userId: req.user.id, ky: req.headers['x-lang'] === 'ky', until: now() + 15 * 60e3 });
+  res.json({ url: `https://t.me/${tgBot}?start=${code}` });
+});
+app.delete('/api/me/telegram', requireAuth, (req, res) => { req.user.tg = ''; save(); res.json({ ok: true }); });
+app.post(TG_HOOK, (req, res) => {
+  if (!notify.botReady() || sha(req.headers['x-telegram-bot-api-secret-token']) !== sha(tgSecret())) return res.status(403).json({ error: 'Нет доступа' });
+  res.json({ ok: true });
+  const m = req.body.message, gone = req.body.my_chat_member;
+  const off = (chat) => { const was = db.users.filter((u) => u.tg === chat); was.forEach((u) => (u.tg = '')); if (was.length) save(); return was[0]; };
+  if (gone?.chat?.type === 'private' && gone.new_chat_member?.status === 'kicked') return off(gone.chat.id);
+  if (m?.chat?.type !== 'private' || typeof m.text !== 'string') return;
+  const chat = m.chat.id, [cmd, code] = m.text.trim().split(/\s+/), c = cmd === '/start' && tgCodes.get(code);
+  const u = c && c.until > now() && db.users.find((x) => x.id === c.userId && !x.banned);
+  let text = 'Билдирүүлөрдү күйгүзүү үчүн сайттагы профилиңизден «Telegram туташтыруу» баскычын басыңыз.\n\nЧтобы включить уведомления, нажмите «Подключить Telegram» в профиле на сайте.\n\n' + siteUrl(req) + '/#/profile';
+  if (u) {
+    tgCodes.delete(code); off(chat); u.tg = chat; u.tgKy = c.ky; save();
+    text = c.ky ? '✅ Билдирүүлөр күйгүзүлдү. Буйрутмаңызга жооп келгенде же кардар сизди тандаганда ушул жерге жазабыз.\n\nӨчүрүү: /stop' : '✅ Уведомления включены. Напишем сюда, когда откликнутся на вашу заявку или клиент выберет вас.\n\nОтключить: /stop';
+  } else if (cmd === '/stop') {
+    const w = off(chat); text = w?.tgKy ? 'Билдирүүлөр өчүрүлдү.' : w ? 'Уведомления отключены.' : 'Билдирүүлөр өчүк.\nУведомления выключены.';
+  }
+  notify.sendTelegram(text, chat).then((x) => x.ok || console.error('[Telegram]', x.error));
 });
 app.post('/api/me', requireAuth, (req, res) => {
   const u = req.user;
@@ -1481,6 +1529,8 @@ app.post('/api/requests/:id/offers', requireAuth, (req, res) => {
   r.offers.push({ id: id(), userId: req.user.id, price: Math.max(0, Number(req.body.price) || 0), comment: String(req.body.comment || '').trim().slice(0, 300), createdAt: now() });
   save();
   res.json(requestView(r, req.user));
+  const o = r.offers.at(-1), who = req.user.name, [ru, ky] = reqNames(r), sum = o.price ? `💰 ${o.price.toLocaleString('ru-RU')} сом\n` : '', note = o.comment ? `💬 ${o.comment}\n` : '';
+  if (!db.users.find((u) => u.id === r.ownerId)?.blocked?.includes(req.user.id)) tell(r.ownerId, `📩 Новый отклик на вашу заявку «${ru}»\n\n👤 ${who}\n${sum}${note}\nПозвонить или выбрать исполнителя:`, `📩 «${ky}» буйрутмаңызга жаңы жооп келди\n\n👤 ${who}\n${sum}${note}\nЧалуу же аткаруучуну тандоо:`, siteUrl(req) + '/#/profile');
 });
 // Продлить свою заявку ещё на 14 дней. Прошедшую дату убираем, чтобы не вводить исполнителей в заблуждение
 app.post('/api/requests/:id/renew', requireAuth, (req, res) => {
@@ -1491,6 +1541,8 @@ app.post('/api/requests/:id/renew', requireAuth, (req, res) => {
   r.expiresAt = requestUntil(r.date, now()); save();
   res.json(requestView(r, req.user));
 });
+// Вид техники и город для уведомлений, на двух языках
+const reqNames = (r) => { const c = CATEGORIES.find((x) => x.id === r.category) || { name: 'Техника' }; return [c.name, kyName(c) || c.name].map((n) => n + ', ' + r.city); };
 // Клиент выбрал исполнителя: заявка закрывается. Пустой offerId отменяет выбор и снова открывает заявку
 app.post('/api/requests/:id/choose', requireAuth, (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
@@ -1499,8 +1551,14 @@ app.post('/api/requests/:id/choose', requireAuth, (req, res) => {
   const o = r.offers.find((x) => x.id === req.body.offerId);
   if (req.body.offerId && !o) return res.status(404).json({ error: 'Отклик не найден' });
   if (!o && !r.chosenId) return res.status(400).json({ error: 'Отклик не найден' });
+  const was = r.chosenId || '';
   r.chosenId = o ? o.userId : ''; r.status = o ? 'closed' : 'open'; save();
   res.json(requestView(r, req.user));
+  if (was === r.chosenId) return;
+  const [ru, ky] = reqNames(r), link = siteUrl(req) + '/request/' + r.id;
+  if (o) tell(o.userId, `🎉 Клиент выбрал вас! Заявка «${ru}»\n\nСвяжитесь с клиентом, его номер в заявке:`, `🎉 Кардар сизди тандады! Буйрутма: «${ky}»\n\nКардар менен байланышыңыз, номери буйрутмада:`, link);
+  if (was) tell(was, `Клиент отменил выбор по заявке «${ru}».`, `Кардар «${ky}» буйрутмасы боюнча тандоосун жокко чыгарды.`, link);
+  else r.offers.filter((x) => x.userId !== r.chosenId).forEach((x) => tell(x.userId, `Клиент выбрал другого исполнителя. Заявка «${ru}»`, `Кардар башка аткаруучуну тандады. Буйрутма: «${ky}»`, link));
 });
 // Мои отклики: исполнитель видит, выбрали ли его
 app.get('/api/my/offers', requireAuth, (req, res) => {
@@ -2012,6 +2070,7 @@ app.listen(PORT, () => {
   console.log(`Режим: ${PROD ? 'рабочий' : 'разработка'}. Админ: ${adminState}`);
   console.log(`Оплата Finik: ${finik.ready() ? (finik.live ? 'подключена' : 'ТЕСТОВЫЙ режим, видит только админ') : MBANK.phone ? 'НЕ подключена, работает перевод в Mbank с проверкой админом (см. README)' : 'НЕ подключена, платные услуги скрыты'}`);
   console.log(`SMS для входа: ${notify.smsReady() ? 'настроены' : 'НЕ настроены (SMS_LOGIN, SMS_PASSWORD, SMS_SENDER в .env)'}`);
+  startBot();
   console.log(`Почта для кодов: ${notify.emailReady() ? 'настроена' : 'НЕ настроена (заполните .env)'}`);
 });
 
