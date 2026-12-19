@@ -115,6 +115,7 @@ const opts = (arr, sel, empty) => (empty ? `<option value="">${empty}</option>` 
 const WA_TEXT = {
   listing: (title, id) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы «${title}» жарыяңыз боюнча жазып жатам.\n\nПишу по вашему объявлению «${title}» на Specteh.KG.\n\n${pageUrl('/listing/' + id)}`,
   driver: (id) => `Ассалааму алайкум!\nSpecteh.KG сайтынан айдоочу анкетаңызды көрүп жазып жатам.\n\nПишу по вашей анкете водителя на Specteh.KG.\n\n${pageUrl('/driver/' + id)}`,
+  offer: (tech, id) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы буйрутмама жооп бериптирсиз, ошол боюнча жазып жатам.\n\nВы откликнулись на мою заявку на Specteh.KG: ${tech}.\n\n${pageUrl('/request/' + id)}`,
   request: (tech, id) => `Ассалааму алайкум!\nSpecteh.KG сайтындагы буйрутмаңыз боюнча жазып жатам.\n\nПишу по вашей заявке на Specteh.KG: ${tech}.\n\n${pageUrl('/request/' + id)}`,
 };
 const waLink = (p, text) => `https://wa.me/${String(p).replace(/\D/g, '')}?text=${encodeURIComponent(text)}`;
@@ -584,7 +585,8 @@ function reqHtml(r) {
   const c = cat(r.category);
   let action = '';
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
-  else if (r.myOffer) action = `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name, r.id)))}">WhatsApp</a>`}</div>` : ''}`;
+  else if (r.chosen === 'other') action = '<p class="muted">Клиент выбрал другого исполнителя.</p>';
+  else if (r.myOffer) action = `${r.chosen === 'me' ? '<div class="okbar">🎉 Клиент выбрал вас! Свяжитесь с ним.</div>' : r.status !== 'open' ? '<p class="muted">Клиент закрыл заявку.</p>' : ''}${r.status !== 'open' ? (r.myOffer.price ? `<p class="muted">Ваша цена: ${money(r.myOffer.price)}</p>` : '') : `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>`}${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name, r.id)))}">WhatsApp</a>`}</div>` : ''}`;
   else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
@@ -1269,7 +1271,7 @@ async function pagePay(id) {
 
 async function pageProfile() {
   if (!ME) return pageAuth();
-  const [listings, reqs, drv] = await Promise.all([api('/api/my/listings'), api('/api/my/requests'), api('/api/my/driver')]);
+  const [listings, reqs, drv, answers] = await Promise.all([api('/api/my/listings'), api('/api/my/requests'), api('/api/my/driver'), api('/api/my/offers')]);
   const u = ME.user, lp = ME.lastPayment;
   $app.innerHTML = `
     <div class="box" style="display:flex;align-items:center;gap:12px">
@@ -1304,15 +1306,17 @@ async function pageProfile() {
       <button class="btn sm danger" id="drvDel">✕</button></div>`
       : '<div class="muted">Вы водитель или машинист? <a href="#/new?t=driver" style="color:var(--acc2)">Добавьте анкету</a> — заказчики будут звонить вам напрямую.</div>'}</div>
     <h2>Мои заявки</h2>
-    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b class="cname">${catIcon(r.category)} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
+    ${reqs.length ? reqs.map((r) => `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><b class="cname">${catIcon(r.category)} ${esc(cat(r.category).name)} · ${esc(r.city)}</b><span class="muted">${r.chosen ? '✅ Исполнитель выбран' : r.expired ? '⏰ Срок вышел' : r.status === 'open' ? '🟢 Открыта' : 'Закрыта'}</span></div>
       <div class="desc">${esc(r.description)}</div>${r.date || r.budget ? `<p style="margin:6px 0">${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}${r.budget ? `<span class="tag">💰 ${money(r.budget)}</span>` : ''}</p>` : ''}${thumbs(r.photos)}
-      ${r.offers.length ? r.offers.map((o) => `<div class="offer"><div><b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
+      ${r.offers.length ? r.offers.map((o) => `<div class="offer ${o.chosen ? 'on' : ''}"><div>${o.chosen ? '<div class="okt">✅ Вы выбрали этого исполнителя</div>' : ''}<b>${money(o.price)}</b> ${o.pro ? '<span class="badge">PRO</span>' : ''}
         <div class="muted"><a href="#/user/${o.userId}" style="text-decoration:underline">${esc(o.name)}</a> ${o.rating.count ? `<span class="stars">★</span> ${o.rating.avg.toFixed(1)} (${o.rating.count})` : ''}</div>${o.comment ? `<div class="desc">${esc(o.comment)}</div>` : ''}</div>
-        <a class="btn sm green" href="tel:${esc(o.phone)}">📞</a></div>`).join('') : r.expired ? '' : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
+        <div class="row"><a class="btn sm green" href="tel:${esc(o.phone)}">📞 Позвонить</a><a class="btn sm wa" target="_blank" rel="noopener" href="${esc(waLink(o.phone, WA_TEXT.offer(cat(r.category).name, r.id)))}">WhatsApp</a>
+        ${o.chosen ? `<button type="button" class="btn sm ghost" data-unpick="${r.id}">Отменить выбор</button>` : r.status === 'open' ? `<button type="button" class="btn sm" data-pick-offer="${o.id}" data-r="${r.id}">Выбрать этого</button>` : ''}</div></div>`).join('') : r.expired ? '' : '<p class="muted">Откликов пока нет — владельцы техники скоро ответят</p>'}
       ${r.expired ? `<div class="probar"><span>Заявка скрыта из списка. Ещё актуально?</span><button class="btn sm" data-renew="${r.id}" style="margin-left:auto">Продлить</button></div>` : r.status === 'open' ? `<p class="muted" style="font-size:13px">Исполнители видят заявку до ${date(r.visibleUntil)}</p>` : ''}
       ${r.vip && r.status === 'open' ? `<p style="margin:8px 0"><span class="vip">👑 VIP</span> <span class="muted">Действует до</span> <b>${shortTime(r.vipUntil)}</b></p>` : ''}
       ${r.status === 'open' && !r.expired && canPay() ? `<button type="button" class="btn gold" data-vip="${r.id}" style="margin:8px 0">${r.vip ? '👑 Продлить VIP' : '👑 Продвинуть заявку'}</button>` : ''}
       ${r.status === 'open' ? `<div class="row" style="flex-wrap:wrap"><a class="btn sm ghost" href="#/edit-request/${r.id}">✏️ Изменить</a><button class="btn sm ghost" data-close="${r.id}">Закрыть заявку</button></div>` : ''}</div>`).join('') : '<div class="box muted">Нет заявок. <a href="#/new?t=request" style="color:var(--acc2)">Оставить заявку</a></div>'}
+    ${answers.length ? '<h2>Мои отклики</h2>' + answers.map(reqHtml).join('') : ''}
     <h2>Настройки</h2>
     ${u.hasPassword ? `<form class="box" id="ef"><label style="margin-top:0">Email для восстановления пароля</label>
       <div class="row"><input name="email" type="email" value="${esc(u.email)}" placeholder="you@mail.com"><button class="btn sm ghost" style="flex:0 0 auto">Сохранить</button></div></form>` : ''}
@@ -1338,6 +1342,8 @@ async function pageProfile() {
   act('[data-del]', (b) => confirm('Удалить объявление?') ? api('/api/listings/' + b.dataset.del, { method: 'DELETE' }) : Promise.resolve());
   document.querySelectorAll('[data-vip]').forEach((b) => b.onclick = () => vipSheet(b.dataset.vip));
   act('[data-renew]', async (b) => { const had = reqs.find((r) => r.id === b.dataset.renew)?.date, r = await api(`/api/requests/${b.dataset.renew}/renew`, { method: 'POST' }); toast(had && !r.date ? 'Заявка снова видна. Укажите новую дату работ' : 'Заявка снова видна исполнителям'); });
+  act('[data-pick-offer]', (b) => confirm('Выбрать этого исполнителя? Заявка закроется, остальные увидят, что выбран другой.') ? api(`/api/requests/${b.dataset.r}/choose`, { method: 'POST', body: { offerId: b.dataset.pickOffer } }) : Promise.resolve());
+  act('[data-unpick]', (b) => confirm('Отменить выбор? Заявка снова откроется.') ? api(`/api/requests/${b.dataset.unpick}/choose`, { method: 'POST', body: {} }) : Promise.resolve());
   act('[data-close]', (b) => api(`/api/requests/${b.dataset.close}/close`, { method: 'POST' }));
   act('#drvToggle', () => api('/api/my/driver/toggle', { method: 'POST' }));
   act('#drvDel', () => confirm('Удалить анкету водителя?') ? api('/api/my/driver', { method: 'DELETE' }) : Promise.resolve());

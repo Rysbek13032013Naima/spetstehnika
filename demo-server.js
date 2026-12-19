@@ -1407,11 +1407,12 @@ db.requests.filter((r) => !r.expiresAt).forEach((r) => {
 function requestView(r, viewer) {
   const mine = viewer && r.ownerId === viewer.id;
   const owner = db.users.find((u) => u.id === r.ownerId);
+  const { chosenId, ...rest } = r, myOffer = viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null;
   return {
-    ...r, visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(), phoneOk: !!owner?.phoneVerified && normPhone(r.phone) === owner.phone,
+    ...rest, chosen: !chosenId ? '' : mine ? 'done' : !myOffer ? '' : chosenId === viewer.id ? 'me' : 'other', visibleUntil: visibleUntil(r), expired: r.status === 'open' && !isOpen(r), ownerName: owner?.name || '', ownerRating: ratingOf(r.ownerId), mine, vip: r.vipUntil > now(), phoneOk: !!owner?.phoneVerified && normPhone(r.phone) === owner.phone,
     offersCount: r.offers.length,
-    myOffer: viewer ? r.offers.find((o) => o.userId === viewer.id) || null : null,
-    offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, name: u?.name, phone: u?.phone, pro: paidPro(u), rating: ratingOf(o.userId) }; }) : undefined,
+    myOffer,
+    offers: mine ? r.offers.map((o) => { const u = db.users.find((x) => x.id === o.userId); return { ...o, chosen: o.userId === chosenId, name: u?.name, phone: u?.phone, pro: paidPro(u), rating: ratingOf(o.userId) }; }) : undefined,
     phone: mine || (viewer && r.offers.some((o) => o.userId === viewer.id)) ? r.phone : undefined,
     place: placeView(r.place, mine || (viewer && r.offers.some((o) => o.userId === viewer.id))),
   };
@@ -1489,6 +1490,22 @@ app.post('/api/requests/:id/renew', requireAuth, (req, res) => {
   if (end && end < now()) r.date = '';
   r.expiresAt = requestUntil(r.date, now()); save();
   res.json(requestView(r, req.user));
+});
+// Клиент выбрал исполнителя: заявка закрывается. Пустой offerId отменяет выбор и снова открывает заявку
+app.post('/api/requests/:id/choose', requireAuth, (req, res) => {
+  const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
+  if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
+  if (r.status !== 'open' && !r.chosenId) return res.status(400).json({ error: 'Заявка уже закрыта' });
+  const o = r.offers.find((x) => x.id === req.body.offerId);
+  if (req.body.offerId && !o) return res.status(404).json({ error: 'Отклик не найден' });
+  if (!o && !r.chosenId) return res.status(400).json({ error: 'Отклик не найден' });
+  r.chosenId = o ? o.userId : ''; r.status = o ? 'closed' : 'open'; save();
+  res.json(requestView(r, req.user));
+});
+// Мои отклики: исполнитель видит, выбрали ли его
+app.get('/api/my/offers', requireAuth, (req, res) => {
+  const at = (r) => r.offers.find((o) => o.userId === req.user.id)?.createdAt || 0, vis = visibleFor(req.user);
+  res.json(db.requests.filter((r) => at(r) > now() - 60 * DAY && vis(r.ownerId)).sort((a, b) => at(b) - at(a)).slice(0, 30).map((r) => requestView(r, req.user)));
 });
 app.post('/api/requests/:id/close', requireAuth, (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
