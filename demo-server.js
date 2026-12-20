@@ -665,7 +665,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ bodies: BODIES, boreCats: BORE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ bodies: BODIES, boreCats: BORE_CATS, craneCats: CRANE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -1174,7 +1174,7 @@ function searchListings(list, q) {
   const docs = list.map((l) => {
     const c = CATEGORIES.find((x) => x.id === l.category) || { name: '' };
     const text = [l.title, l.description, brandOf(l)].join(' ');
-    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, ...(c.id === 'tank' && bodyOf(l) ? ['автоцистерна цистерна'] : [c.name, kyName(c)]), bodyOf(l), KY_DICT[bodyOf(l)], l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, ...(c.id === 'tank' && bodyOf(l) ? ['автоцистерна цистерна'] : [c.name, kyName(c)]), bodyOf(l), KY_DICT[bodyOf(l)], l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.craneTons ? `${l.craneTons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
@@ -1228,13 +1228,13 @@ function guessCategory(title) {
 }
 const KY_PER = { 'час': 'саатына', 'смена': 'сменасына', 'день': 'күнүнө', 'рейс': 'рейсине', 'м³': '1 м³ үчүн', 'метр': 'метрине', 'тонна': 'тоннасына' };
 // Описание без ИИ: только то, что человек уже указал
-function plainDescription({ title, deal, city, price, unit, tons, bore, body, ky }) {
+function plainDescription({ title, deal, city, price, unit, tons, crane, craneTons, bore, body, ky }) {
   const d = boreSize(bore || {}), m = bore?.boreDepth ? String(bore.boreDepth).replace('.', ',') : '';
-  const t = tons ? String(tons).replace('.', ',') : '';
+  const t = tons ? String(tons).replace('.', ',') : '', k = craneTons ? String(craneTons).replace('.', ',') : '';
   const sum = price ? price.toLocaleString('ru-RU').replace(/\s/g, ' ') + ' сом' : '';
   return ky
-    ? `${title}. ${deal === 'sale' ? 'Сатылат' : 'Ижарага берилет'}, ${city} шаары.${body ? ` ${BODIES.tank.includes(body) ? 'Түрү' : 'Кузову'}: ${(KY_DICT[body] || body).toLowerCase()}.` : ''}${t ? ` Тоннажы: ${t} т.` : ''}${d ? ` Бургунун диаметри: ${d} мм.` : ''}${m ? ` Бургулоо тереңдиги: ${m} м чейин.` : ''}${sum ? ` Баасы: ${deal === 'sale' ? '' : KY_PER[unit] + ' '}${sum}.` : ' Баасы келишим боюнча.'} Толук маалыматты телефон аркылуу тактаңыз.`
-    : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${body ? ` ${BODIES.tank.includes(body) ? 'Вид' : 'Кузов'}: ${body.toLowerCase()}.` : ''}${t ? ` Тоннаж: ${t} т.` : ''}${d ? ` Диаметр бура: ${d} мм.` : ''}${m ? ` Глубина бурения: до ${m} м.` : ''}${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
+    ? `${title}. ${deal === 'sale' ? 'Сатылат' : 'Ижарага берилет'}, ${city} шаары.${body ? ` ${BODIES.tank.includes(body) ? 'Түрү' : 'Кузову'}: ${(KY_DICT[body] || body).toLowerCase()}.` : ''}${k ? ` Краны ${k} т көтөрөт.` : ''}${t ? (crane ? ` Борту ${t} т көтөрөт.` : ` Тоннажы: ${t} т.`) : ''}${d ? ` Бургунун диаметри: ${d} мм.` : ''}${m ? ` Бургулоо тереңдиги: ${m} м чейин.` : ''}${sum ? ` Баасы: ${deal === 'sale' ? '' : KY_PER[unit] + ' '}${sum}.` : ' Баасы келишим боюнча.'} Толук маалыматты телефон аркылуу тактаңыз.`
+    : `${title}. ${deal === 'sale' ? 'Продаётся' : 'Сдаётся в аренду'}, г. ${city}.${body ? ` ${BODIES.tank.includes(body) ? 'Вид' : 'Кузов'}: ${body.toLowerCase()}.` : ''}${k ? ` Кран поднимает ${k} т.` : ''}${t ? (crane ? ` Борт ${t} т.` : ` Тоннаж: ${t} т.`) : ''}${d ? ` Диаметр бура: ${d} мм.` : ''}${m ? ` Глубина бурения: до ${m} м.` : ''}${sum ? ` Цена: ${sum}${deal === 'sale' ? '' : ' за ' + (unit === 'смена' ? 'смену' : unit === 'тонна' ? 'тонну' : unit)}.` : ' Цена договорная.'} Подробности уточняйте по телефону.`;
 }
 app.get('/api/guess-category', (req, res) => res.json({ category: guessCategory(String(req.query.title || '').slice(0, 100)) }));
 // Фото для ИИ: уменьшаем, вместе с этим пропадают скрытые данные снимка (место съёмки, телефон)
@@ -1251,7 +1251,7 @@ app.post('/api/describe', requireAuth, async (req, res) => {
   if (!title && !b.photo) return res.status(400).json({ error: 'Сначала укажите название' });
   const category = CATEGORIES.some((c) => c.id === b.category) ? b.category : guessCategory(title);
   const f = { title, deal: b.deal === 'sale' ? 'sale' : 'rent', city: CITIES.includes(b.city) ? b.city : CITIES[0], price: Math.max(0, Math.round(Number(b.price)) || 0),
-    unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', tons: readTons(b.tons) || 0, bore: readBore({ ...b, category: b.category || 'drill' }), body: Object.values(BODIES).flat().includes(b.body) ? b.body : '', ky: req.headers['x-lang'] === 'ky' };
+    unit: PRICE_UNITS.includes(b.priceUnit) ? b.priceUnit : 'час', tons: readTons(b.tons) || 0, crane: CRANE_CATS.includes(category), craneTons: CRANE_CATS.includes(category) ? readTons(b.craneTons) || 0 : 0, bore: readBore({ ...b, category: b.category || 'drill' }), body: Object.values(BODIES).flat().includes(b.body) ? b.body : '', ky: req.headers['x-lang'] === 'ky' };
   const notes = String(b.notes || '').trim().slice(0, 1000);
   const key = 'ai:' + u.id;
   // Бесплатный ИИ — только для номеров Кыргызстана: в Европе правила Google требуют платный тариф
@@ -1260,7 +1260,7 @@ app.post('/api/describe', requireAuth, async (req, res) => {
     if (title || image) {
       hit(key, 60 * 60e3);
       const noPhone = (s) => s.replace(/\+?\d[\d\s()-]{7,}\d/g, '').replace(/\S+@\S+/g, '');
-      const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`, f.body && `${BODIES.tank.includes(f.body) ? 'Вид' : 'Кузов'}: ${f.body}`, f.tons && `Тоннаж: ${f.tons} т`, f.bore && boreSize(f.bore) && `Диаметр бура: ${boreSize(f.bore)} мм`, f.bore?.boreDepth && `Глубина бурения: до ${f.bore.boreDepth} м`,
+      const facts = [title ? `Название: ${noPhone(title)}` : 'Название не указано, определи технику по фото', category && `Вид техники: ${CATEGORIES.find((c) => c.id === category).name}`, f.deal === 'sale' ? 'Продажа' : 'Аренда', `Город: ${f.city}`, f.body && `${BODIES.tank.includes(f.body) ? 'Вид' : 'Кузов'}: ${f.body}`, f.craneTons && `Грузоподъёмность крана: ${f.craneTons} т`, f.tons && `${f.crane ? 'Грузоподъёмность борта' : 'Тоннаж'}: ${f.tons} т`, f.bore && boreSize(f.bore) && `Диаметр бура: ${boreSize(f.bore)} мм`, f.bore?.boreDepth && `Глубина бурения: до ${f.bore.boreDepth} м`,
         f.price ? `Цена: ${f.price} сом${f.deal === 'sale' ? '' : ' за ' + f.unit}` : 'Цена договорная', notes && `Что добавил владелец: ${noPhone(notes)}`].filter(Boolean).join('\n');
       try {
         const r = await ai.describe({ facts, image, lang: f.ky ? 'ky' : 'ru', categories: CATEGORIES.filter((c) => !c.hidden) });
@@ -1281,6 +1281,15 @@ function readTons(v) {
   if (!s) return 0;
   const n = /^\d+(\.\d+)?$/.test(s) ? Math.round(s * 100) / 100 : 0;
   return n > 0 && n <= 2000 ? n : null;
+}
+// У манипулятора два тоннажа: сколько поднимает кран (craneTons) и сколько везёт борт (tons).
+// craneTons нет — объявление старое или из старого приложения: чей это тоннаж, неизвестно
+const CRANE_CATS = ['manipulator'];
+function readCrane(b, tons, old = {}) {
+  if (!CRANE_CATS.includes(b.category)) return undefined;
+  if (b.craneTons === undefined) return old.craneTons;
+  const n = readTons(b.craneTons);
+  return n === 0 && old.craneTons === undefined && old.category === b.category && old.tons === tons ? undefined : n;
 }
 const TONS_ERROR = 'Тоннаж напишите числом, например 21 или 1,5';
 // Бурение: диаметр бура от и до (мм) и глубина (м). Всё по желанию; у другой техники полей нет
@@ -1362,8 +1371,8 @@ app.post('/api/listings', requireAuth, (req, res) => {
   if (active >= lim.listings) return res.status(402).json({ error: isPro(u) ? 'Достигнут лимит объявлений' : `Бесплатно можно разместить ${lim.listings} объявление. Подключите PRO для неограниченного размещения.`, needPro: !isPro(u) });
   const title = String(b.title || '').trim().slice(0, 100);
   if (!title || !catOpen(b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
-  const tons = readTons(b.tons);
-  if (tons === null) return res.status(400).json({ error: TONS_ERROR });
+  const tons = readTons(b.tons), craneTons = readCrane(b, tons);
+  if (tons === null || craneTons === null) return res.status(400).json({ error: TONS_ERROR });
   const bore = readBore(b);
   if (!bore) return res.status(400).json({ error: BORE_ERROR });
   const photos = (Array.isArray(b.photos) ? b.photos : []).slice(0, lim.photos).map(savePhoto).filter(Boolean);
@@ -1371,7 +1380,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
     id: id(), ownerId: u.id, title, category: b.category, city: b.city,
     deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
-    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, brand: readBrand(b.category, b.brand), body: readBody(b.category, b.body), ...bore,
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, craneTons, brand: readBrand(b.category, b.brand), body: readBody(b.category, b.body), ...bore,
     place: readPlace(b.place), photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
   };
   db.listings.push(l); save();
@@ -1391,12 +1400,12 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
   const b = req.body;
   const title = String(b.title || '').trim().slice(0, 100);
   if (!title || !(catOpen(b.category) || b.category === l.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
-  const tons = b.tons === undefined ? l.tons || 0 : readTons(b.tons);
-  if (tons === null) return res.status(400).json({ error: TONS_ERROR });
+  const tons = b.tons === undefined ? l.tons || 0 : readTons(b.tons), craneTons = readCrane(b, tons, l);
+  if (tons === null || craneTons === null) return res.status(400).json({ error: TONS_ERROR });
   const bore = readBore(b, l);
   if (!bore) return res.status(400).json({ error: BORE_ERROR });
   Object.assign(l, {
-    title, tons, body: readBody(b.category, b.body === undefined ? l.body : b.body), ...bore, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
+    title, tons, craneTons, body: readBody(b.category, b.body === undefined ? l.body : b.body), ...bore, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
     place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, Math.max(limits(req.user).photos, l.photos.length)), updatedAt: now(),

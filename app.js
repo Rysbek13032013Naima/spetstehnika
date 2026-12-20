@@ -8,7 +8,7 @@ const testPay = () => !!ME?.payTest;
 const canPay = () => !IOS_APP && (!!META?.pay || testPay());
 const testNote = () => testPay() ? '<div class="probar">🧪 Тестовый режим Finik: оплату видите только вы</div>' : '';
 if (IOS_APP) document.documentElement.classList.add('ios-app');
-const state = { q: '', category: '', brand: '', body: '', tons: '', unit: '', city: localStorage.getItem('city') || '', deal: '', sort: 'mix', newTab: 'listing', authTab: 'login' };
+const state = { q: '', category: '', brand: '', body: '', crane: '', tons: '', unit: '', city: localStorage.getItem('city') || '', deal: '', sort: 'mix', newTab: 'listing', authTab: 'login' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
@@ -353,7 +353,10 @@ function boreField(l = {}) {
   return `<div data-borebox hidden><label>Диаметр бура, мм</label><div class="row">${inp('boreFrom', 'от, например 300')}${inp('boreTo', 'до, например 1500')}</div>
     <label>Глубина бурения, м</label>${inp('boreDepth', 'До скольких метров, например 40')}</div>`;
 }
-const tonsTag = (l) => l.tons ? `<span class="tag">⚖️ ${tonsText(l.tons)} т</span>` : '';
+// Манипулятор: тоннаж крана и борта отдельно. Нет craneTons — объявление старое, чей это тоннаж, неизвестно
+const tonsTag = (l) => (l.craneTons ? `<span class="tag">Кран ${tonsText(l.craneTons)} т</span>` : '') + (l.tons ? `<span class="tag">${l.craneTons === undefined ? '⚖️' : 'Борт'} ${tonsText(l.tons)} т</span>` : '');
+const tonsField = (l = {}) => `<div data-cranebox hidden><label>Сколько поднимает кран, т</label><input name="craneTons" inputmode="decimal" maxlength="10" value="${l.craneTons ? tonsText(l.craneTons) : ''}" placeholder="Необязательно, например 7"></div>
+  <label data-tonslabel>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">`;
 const shortTime = (t) => new Date(t).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 const topInfo = (l) => l.top ? `<p style="margin:0 0 8px"><span class="vip">🔥 ТОП</span> <span class="muted">Действует до</span> <b>${shortTime(l.topUntil)}</b></p>` : '';
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-top]'); if (b) topSheet(b.dataset.top); });
@@ -376,11 +379,13 @@ const CATS_SHORT = 7; // сколько видов техники видно н�
 // Марка и тоннаж: кнопки над списком, только те, для которых есть объявления
 const TONS = [{ id: 'to15', name: 'до 15 т', ok: (n) => n <= 15 }, { id: 'to25', name: '15–25 т', ok: (n) => n > 15 && n <= 25 }, { id: 'over25', name: 'больше 25 т', ok: (n) => n > 25 }];
 const TONS_LIGHT = [{ id: 'to1', name: 'до 1 т', ok: (n) => n <= 1 }, { id: 'to2', name: '1–2 т', ok: (n) => n > 1 && n <= 2 }, { id: 'over2', name: 'больше 2 т', ok: (n) => n > 2 }]; // малые грузовики
+const CRANE_TONS = [{ id: 'cr5', name: 'Кран до 5 т', ok: (n) => n <= 5 }, { id: 'cr10', name: 'Кран 5–10 т', ok: (n) => n > 5 && n <= 10 }, { id: 'crover', name: 'Кран больше 10 т', ok: (n) => n > 10 }];
 const UNITS = [['час', 'за час'], ['смена', 'за смену'], ['день', 'за день'], ['рейс', 'за рейс'], ['м³', 'за м³'], ['метр', 'за метр'], ['тонна', 'за тонну'], ['sale', 'Продажа']].map(([id, name]) => ({ id, name })); // цены сравниваем только внутри одной единицы
 const FILTERS = {
   unit: (l, v) => (l.deal === 'sale' ? 'sale' : l.priceUnit) === v,
   brand: (l, v) => l.brand === v,
   body: (l, v) => l.body === v,
+  crane: (l, v) => l.craneTons > 0 && CRANE_TONS.find((x) => x.id === v).ok(l.craneTons),
   tons: (l, v) => l.tons > 0 && [...TONS, ...TONS_LIGHT].find((x) => x.id === v).ok(l.tons),
 };
 const fits = (l, skip) => Object.keys(FILTERS).every((k) => k === skip || !state[k] || FILTERS[k](l, state[k]));
@@ -393,7 +398,7 @@ function chipsHtml(list) {
   const names = META.brands?.[state.category];
   const units = state.unit || new Set(list.map((l) => (l.deal === 'sale' ? 'sale' : l.priceUnit))).size > 1;
   const byUnit = units && ['cheap', 'expensive'].includes(state.sort) ? row('unit', 'Любая цена', UNITS) : '';
-  return byUnit + (!names ? '' : row('brand', 'Все марки', same(names)) + row('body', state.category === 'tank' ? 'Любой вид' : 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', ['porter', 'forklift'].includes(state.category) ? TONS_LIGHT : TONS));
+  return byUnit + (!names ? '' : row('brand', 'Все марки', same(names)) + row('body', state.category === 'tank' ? 'Любой вид' : 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('crane', 'Любой кран', CRANE_TONS) + row('tons', 'Любой тоннаж', ['porter', 'forklift'].includes(state.category) ? TONS_LIGHT : TONS));
 }
 // Марка в форме: видна только у техники, где она есть. Популярные сразу, остальные по кнопке
 const brandField = (l = {}) => [['brand', 'Марка'], ['body', 'Кузов']].map(([k, name]) => `<div data-pick="${k}" hidden><label>${name}</label><input type="hidden" name="${k}" value="${esc(l[k] || '')}"><div class="pick"></div></div>`).join('');
@@ -417,7 +422,11 @@ function bindBrand(form, changed = () => {}) {
     };
     return draw;
   });
-  const drawAll = () => { draws.forEach((d) => d()); form.querySelector('[data-borebox]').hidden = !META.boreCats?.includes(form.category.value); };
+  const drawAll = () => { draws.forEach((d) => d()); form.querySelector('[data-borebox]').hidden = !META.boreCats?.includes(form.category.value);
+    const crane = META.craneCats?.includes(form.category.value);
+    form.querySelector('[data-cranebox]').hidden = !crane;
+    form.querySelector('[data-tonslabel]').textContent = crane ? 'Сколько везёт борт, т' : 'Тоннаж, т';
+    form.tons.placeholder = crane ? 'Необязательно, например 15' : 'Необязательно, например 21'; };
   form.category.addEventListener('change', drawAll);
   drawAll();
   return drawAll;
@@ -457,7 +466,7 @@ async function pageHome() {
     tiles.forEach((x, i) => { x.classList.toggle('on', i === at); x.classList.toggle('hid', !open && i !== at && i > (at > CATS_SHORT ? CATS_SHORT - 1 : CATS_SHORT)); });
     all.textContent = open ? 'Свернуть ▴' : 'Показать все виды техники ▾'; all.setAttribute('aria-expanded', open);
   };
-  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.body = state.tons = state.unit = ''; open = false; drawCats(); reload(); };
+  const pickCat = (id) => { hideSugg(); q.blur(); state.category = id; state.brand = state.body = state.crane = state.tons = state.unit = ''; open = false; drawCats(); reload(); };
   all.onclick = () => { q.blur(); open = !open; drawCats(); };
   tiles.forEach((x) => x.onclick = () => pickCat(x.dataset.c));
   drawCats();
@@ -654,7 +663,7 @@ async function pageNew(params) {
       <label>Фото (до ${ME.limits.photos})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
       <label>Название *</label><input name="title" maxlength="100" placeholder="Например: Экскаватор JCB 3CX с оператором" required>
       <div class="row"><div><label>Техника *</label>${catSelect('name="category" required', '', 'Выберите')}</div><div><label>Город *</label><select name="city">${opts(META.cities, city)}</select></div></div>
-      ${brandField()}${boreField()}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" placeholder="Необязательно, например 21">
+      ${brandField()}${boreField()}${tonsField()}
       ${placeField(null, ...PLACE_LISTING)}
       <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" placeholder="0 = договорная"></div>
       <div id="unitw"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'], 'час')}</select></div></div>
@@ -695,7 +704,7 @@ async function pageNew(params) {
     document.getElementById('lf').onsubmit = async (e) => {
       e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'); btn.disabled = true; btn.textContent = 'Публикуем…';
       try {
-        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+        const l = await api('/api/listings', { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, craneTons: f.craneTons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
         draft.clear('listing'); toast('Объявление опубликовано!'); await loadMe(); location.hash = '#/listing/' + l.id;
         setTimeout(() => topSheet(l.id), 900);
       } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = 'Опубликовать'; }
@@ -963,7 +972,7 @@ function bindHelper(form, getDeal, photos, changed = () => {}) {
     b.disabled = true; b.textContent = photo ? 'Смотрим фото…' : 'Пишем…';
     try {
       const notes = area.value;
-      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, tons: form.tons.value, ...boreBody(form), body: form.elements.body.value, notes, photo } });
+      const r = await api('/api/describe', { method: 'POST', body: { title: form.title.value, category: chosen ? form.category.value : '', deal: getDeal(), city: form.city.value, price: form.price.value, priceUnit: form.priceUnit.value, tons: form.tons.value, craneTons: form.craneTons.value, ...boreBody(form), body: form.elements.body.value, notes, photo } });
       before = notes; undo.hidden = !before.trim();
       area.value = r.description; area.style.height = 'auto'; area.style.height = area.scrollHeight + 4 + 'px';
       if (!form.title.value.trim()) form.title.value = r.title;
@@ -991,7 +1000,7 @@ async function pageEditListing(id) {
     <label>Фото (до ${Math.max(ME.limits.photos, l.photos.length)})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>${photoBtn()}
     <label>Название *</label><input name="title" maxlength="100" value="${esc(l.title)}" required>
     <div class="row"><div><label>Техника *</label>${catSelect('name="category"', l.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, l.city)}</select></div></div>
-    ${brandField(l)}${boreField(l)}<label>Тоннаж, т</label><input name="tons" inputmode="decimal" maxlength="10" value="${l.tons ? tonsText(l.tons) : ''}" placeholder="Необязательно, например 21">
+    ${brandField(l)}${boreField(l)}${tonsField(l)}
     ${placeField(l.place, ...PLACE_LISTING)}
     <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${l.price || ''}" placeholder="0 = договорная"></div>
     <div id="unitw" style="${deal === 'sale' ? 'display:none' : ''}"><label>За</label><select name="priceUnit">${opts(['час', 'смена', 'день', 'рейс', 'м³', 'метр', 'тонна'], l.priceUnit || 'час')}</select></div></div>
@@ -1005,7 +1014,7 @@ async function pageEditListing(id) {
   document.getElementById('lf').onsubmit = async (e) => {
     e.preventDefault(); const f = e.target;
     try {
-      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+      await api(`/api/listings/${id}/edit`, { method: 'POST', body: { deal, title: f.title.value, category: f.category.value, city: f.city.value, price: f.price.value, priceUnit: f.priceUnit.value, tons: f.tons.value, craneTons: f.craneTons.value, brand: f.brand.value, body: f.body.value, ...boreBody(f), description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/listing/' + id;
     } catch (err) { handleErr(err); }
   };
