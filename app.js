@@ -200,13 +200,34 @@ const toAccount = (hash, back) => { sessionStorage.setItem('back', back); docume
 // Фото: миниатюры, просмотр на весь экран, выбор файлов
 const small = (p) => p.startsWith('/uploads/') ? '/thumb/' + p.slice(9) + '.webp' : p; // уменьшенная копия для карточек
 const thumbs = (photos) => photos?.length ? `<div class="rphotos">${photos.map((p) => `<img class="zoom" src="${esc(small(p))}" data-full="${esc(p)}" alt="Фото" loading="lazy">`).join('')}</div>` : '';
+const arrows = '<button type="button" class="garr prev" aria-label="Предыдущее фото">‹</button><button type="button" class="garr next" aria-label="Следующее фото">›</button>';
+// Стрелки ← → на клавиатуре листают открытое фото или галерею объявления
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest?.('input, textarea, select')) return;
+  const box = document.querySelector('.lightbox');
+  if (e.key === 'Escape' && box) return box.remove();
+  if (document.querySelector('.modal')) return;
+  const cls = { ArrowLeft: '.prev', ArrowRight: '.next' }[e.key], b = cls && (box || document).querySelector('.garr' + cls);
+  if (b) { e.preventDefault(); b.click(); }
+});
 document.addEventListener('click', (e) => {
   const img = e.target.closest('img.zoom');
   if (!img) return;
   e.preventDefault();
   const box = document.createElement('div'); box.className = 'lightbox';
-  box.innerHTML = `<img src="${esc(img.dataset.full || img.src)}" alt=""><button aria-label="Закрыть">✕</button>`;
+  const all = img.closest('.gallery, .rphotos') ? [...img.parentElement.querySelectorAll('img.zoom')] : [img];
+  let i = all.indexOf(img);
+  box.innerHTML = `<img src="${esc(img.dataset.full || img.src)}" alt=""><button type="button" class="lbx" aria-label="Закрыть">✕</button>${all.length > 1 ? arrows + '<span class="gcount"></span>' : ''}`;
   box.onclick = () => box.remove();
+  if (all.length > 1) {
+    const go = (d) => { i = (i + d + all.length) % all.length; box.firstChild.src = all[i].dataset.full || all[i].src; box.querySelector('.gcount').textContent = `${i + 1} / ${all.length}`; };
+    const turn = (d) => (ev) => { ev.stopPropagation(); go(d); };
+    box.querySelector('.prev').onclick = turn(-1); box.querySelector('.next').onclick = turn(1);
+    let x = 0, y = 0;
+    box.addEventListener('touchstart', (ev) => { x = ev.touches.length === 1 ? ev.touches[0].clientX : NaN; y = ev.touches[0].clientY; }, { passive: true });
+    box.addEventListener('touchend', (ev) => { const t = ev.changedTouches[0], dx = t.clientX - x; if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(t.clientY - y)) { ev.preventDefault(); go(dx < 0 ? 1 : -1); } });
+    go(0);
+  }
   document.body.appendChild(box);
 });
 // Модальное окно (жалоба, удаление аккаунта)
@@ -474,7 +495,7 @@ async function pageListing(id) {
   $app.innerHTML = `
     ${l.active ? '' : '<div class="probar">Объявление снято с публикации. Уточните у владельца, актуально ли оно.</div>'}
     <div class="box">
-      <div class="gallery">${gal}</div>${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(small(p))}" alt=""></button>`).join('')}</div>` : ''}
+      <div class="gwrap"><div class="gallery">${gal}</div>${l.photos.length > 1 ? arrows + `<span class="gcount">1 / ${l.photos.length}</span>` : ''}</div>${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(small(p))}" alt=""></button>`).join('')}</div>` : ''}
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
       <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}</p>${placeHtml(l.place)}
@@ -496,16 +517,22 @@ async function pageListing(id) {
 function bindGallery() {
   const g = $app.querySelector('.gallery'), row = $app.querySelector('.gthumbs');
   if (!row) return;
-  const btns = [...row.children];
+  const btns = [...row.children], wrap = g.parentElement, count = wrap.querySelector('.gcount');
+  let at = 0, timer; // at — куда листаем: быстрые нажатия подряд не теряются
+  const go = (n) => { at = (n + btns.length) % btns.length; g.scrollTo({ left: at * g.clientWidth, behavior: 'smooth' }); };
+  wrap.querySelector('.prev').onclick = () => go(at - 1);
+  wrap.querySelector('.next').onclick = () => go(at + 1);
   const mark = () => {
     const n = Math.round(g.scrollLeft / (g.clientWidth || 1));
+    clearTimeout(timer); timer = setTimeout(() => { at = Math.round(g.scrollLeft / (g.clientWidth || 1)); }, 150);
     if (btns[n]?.classList.contains('on')) return;
+    count.textContent = `${n + 1} / ${btns.length}`;
     btns.forEach((b, i) => b.classList.toggle('on', i === n));
     const b = btns[n];
     if (b) row.scrollTo({ left: b.offsetLeft - (row.clientWidth - b.clientWidth) / 2, behavior: 'smooth' });
   };
   g.addEventListener('scroll', mark, { passive: true });
-  btns.forEach((b, i) => b.onclick = () => g.scrollTo({ left: i * g.clientWidth, behavior: 'smooth' }));
+  btns.forEach((b, i) => b.onclick = () => go(i));
 }
 
 async function pageFavorites() {
