@@ -393,7 +393,7 @@ function chipsHtml(list) {
   const names = META.brands?.[state.category];
   const units = state.unit || new Set(list.map((l) => (l.deal === 'sale' ? 'sale' : l.priceUnit))).size > 1;
   const byUnit = units && ['cheap', 'expensive'].includes(state.sort) ? row('unit', 'Любая цена', UNITS) : '';
-  return byUnit + (!names ? '' : row('brand', 'Все марки', same(names)) + row('body', 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', state.category === 'porter' ? TONS_LIGHT : TONS));
+  return byUnit + (!names ? '' : row('brand', 'Все марки', same(names)) + row('body', state.category === 'tank' ? 'Любой вид' : 'Любой кузов', same(META.bodies?.[state.category] || [])) + row('tons', 'Любой тоннаж', ['porter', 'forklift'].includes(state.category) ? TONS_LIGHT : TONS));
 }
 // Марка в форме: видна только у техники, где она есть. Популярные сразу, остальные по кнопке
 const brandField = (l = {}) => [['brand', 'Марка'], ['body', 'Кузов']].map(([k, name]) => `<div data-pick="${k}" hidden><label>${name}</label><input type="hidden" name="${k}" value="${esc(l[k] || '')}"><div class="pick"></div></div>`).join('');
@@ -404,6 +404,7 @@ function bindBrand(form, changed = () => {}) {
     const draw = () => {
       const names = all()?.[form.category.value] || [];
       box.hidden = !names.length;
+      if (k === 'body') box.querySelector('label').textContent = form.category.value === 'tank' ? 'Вид' : 'Кузов';
       if (!names.includes(val.value)) val.value = '';
       const shown = names.filter((b, i) => open || i < META.brandsShort || b === val.value);
       pick.innerHTML = shown.map((b) => `<button type="button" class="chip ${b === val.value ? 'on' : ''}" data-b="${esc(b)}" aria-pressed="${b === val.value}">${esc(b)}</button>`).join('')
