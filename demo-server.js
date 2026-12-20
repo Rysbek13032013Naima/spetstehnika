@@ -1,4 +1,4 @@
-window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Вилочный погрузчик\":\"Айрылуу жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Портер (малый грузовик)\":\"Портер (чакан жүк ташуучу)\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Ассенизатор (автоцистерна, бензовоз)\":\"Ассенизатор (автоцистерна, бензин ташуучу)\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\"}}";
+window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Вилочный погрузчик\":\"Айрылуу жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Портер (малый грузовик)\":\"Портер (чакан жүк ташуучу)\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Ассенизатор (автоцистерна, бензовоз)\":\"Ассенизатор (автоцистерна, бензин ташуучу)\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\",\"Запчасти\":\"Запчасттар\"}}";
 // Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
 // Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
 (function () {
@@ -297,6 +297,18 @@ function applyPrices() {
   for (const p of PLANS) { const off = Math.round((1 - p.price / (PLANS[0].price * p.months)) * 100); p.badge = off > 0 ? `-${off}%` : undefined; }
 }
 applyPrices();
+// Запчасти: объявления и заявки с category 'part'. В видах техники их нет, поэтому в каталог техники они не попадают
+const PART = { id: 'part', name: 'Запчасти', icon: '🔩' };
+const PART_GROUPS = ['Двигатель', 'Гидравлика', 'Ходовая часть', 'Коробка и мосты', 'Ковши и зубья', 'Навесное оборудование', 'Кабина и кузов', 'Электрика', 'Шины и диски', 'Фильтры и масла', 'Другое'];
+const PART_CONDS = ['Новая', 'Б/у'], PART_ORIGINS = ['Оригинал', 'Аналог'];
+const anyCat = (cid) => (cid === 'part' ? PART : CATEGORIES.find((c) => c.id === cid));
+// Поля запчасти. Чего клиент не прислал, остаётся прежним
+function readPart(b, old = {}) {
+  const pick = (k, ok) => (b[k] === undefined ? old[k] || '' : ok(b[k]) ? b[k] : '');
+  return { partGroup: pick('partGroup', (v) => PART_GROUPS.includes(v)), fitCat: pick('fitCat', (v) => v === old.fitCat || catOpen(v)), brand: pick('brand', (v) => BRANDS.part.includes(v)),
+    partNo: b.partNo === undefined ? old.partNo || '' : String(b.partNo).trim().slice(0, 40), cond: pick('cond', (v) => PART_CONDS.includes(v)), origin: pick('origin', (v) => PART_ORIGINS.includes(v)) };
+}
+const partKey = (s) => String(s || '').toLowerCase().replace(/[^a-zа-яё0-9]/g, ''); // «20Y-70-14520» = «20y7014520»
 const catOpen = (cid) => CATEGORIES.some((c) => c.id === cid && !c.hidden);
 db.users.forEach((u) => (u.blocked ||= []));
 db.drivers.forEach((d) => { d.docs ||= []; d.docsStatus ||= 'none'; });
@@ -583,7 +595,7 @@ app.get('/driver/:id', (req, res) => {
 app.get('/request/:id', (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id);
   if (!r || !isOpen(r) || bannedIds().has(r.ownerId)) { res.status(404); return sharePage(req, res, { url: '/', title: 'Заявка закрыта или не найдена', text: '', body: '' }); }
-  const name = CATEGORIES.find((c) => c.id === r.category)?.name || 'Спецтехника';
+  const name = anyCat(r.category)?.name || 'Спецтехника';
   const facts = [r.city, r.date, r.budget ? 'Бюджет: ' + r.budget.toLocaleString('ru-RU') + ' сом' : ''].filter(Boolean).join(', ');
   sharePage(req, res, { url: '/request/' + r.id, title: 'Заявка: ' + name, text: `${facts}. ${r.description}`, image: r.photos?.[0], index: false, body: '' });
 });
@@ -665,7 +677,7 @@ function visibleFor(viewer) {
 }
 
 // --- Справочники
-app.get('/api/meta', (req, res) => res.json({ bodies: BODIES, boreCats: BORE_CATS, craneCats: CRANE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: CATEGORIES.filter((c) => c.hidden), cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
+app.get('/api/meta', (req, res) => res.json({ bodies: BODIES, boreCats: BORE_CATS, craneCats: CRANE_CATS, brands: BRANDS, brandsShort: BRANDS_SHORT, categories: CATEGORIES.filter((c) => !c.hidden), hiddenCategories: [...CATEGORIES.filter((c) => c.hidden), PART], parts: { groups: PART_GROUPS, conds: PART_CONDS, origins: PART_ORIGINS }, cities: CITIES, cityPoints: CITY_POINTS, plans: PLANS, promo: promoOn(), free: FREE_LIMITS, pro: PRO_LIMITS, requestPhotos: REQUEST_PHOTOS, licenses: LICENSES, schedules: SCHEDULES, salaryUnits: SALARY_UNITS, docTypes: DOC_TYPES, maxDocs: MAX_DOCS, vip: VIP, top: TOP, finik: finikFor(), pay: payOn(), ai: !!process.env.AI_API_KEY, sms: notify.smsReady() || !PROD }));
 
 // Адрес по точке: OpenStreetMap, бесплатно, но не чаще раза в секунду на весь сайт. Ответы помним
 const GEO_URL = process.env.GEO_URL || 'https://nominatim.openstreetmap.org/reverse';
@@ -1040,6 +1052,8 @@ const BRANDS = Object.fromEntries(Object.entries({
   trencher: 'ЭТЦ|Vermeer|Ditch Witch|МТЗ (Беларус)|Bobcat|Case',
   generator: 'Cummins|Perkins|FG Wilson|SDMO|Aksa|Caterpillar|Weichai|Ricardo|Doosan|Volvo|Atlas Copco|Komatsu|Kubota|Yanmar|Honda|Hyundai',
 }).map(([k, v]) => [k, [...new Set(v.split('|')), BRAND_OTHER]]));
+// Запчасти бывают на любую марку: сначала частые
+BRANDS.part = [...new Set(['Howo', 'Hyundai', 'Komatsu', 'Caterpillar', 'Hitachi', 'JCB', 'Shacman', 'КамАЗ', ...Object.values(BRANDS).flat().filter((x) => x !== BRAND_OTHER), BRAND_OTHER])];
 // Латинские буквы, похожие на русские, считаем русскими: «Ховo» пишут и так
 const oneAlphabet = (w) => w.replace(/[aceopxy]/g, (c) => 'асеорху'['aceopxy'.indexOf(c)]);
 const BRAND_WORDS = new Map(Object.entries(BRAND_NAMES).flatMap(([name, all]) => all.split(' ').map((w) => [oneAlphabet(w), name])));
@@ -1165,6 +1179,9 @@ app.get('/api/suggest', (req, res) => res.json(suggestCats(req.query.q).slice(0,
 
 // Сначала ищем точно, и только если ничего нет — смягчаем: кыргызские окончания, начало слова, опечатки, вид техники
 function searchListings(list, q) {
+  // Номер детали: дефисы, пробелы и регистр не важны
+  const no = partKey(q), byNo = no.length >= 4 && /\d/.test(no) ? list.filter((l) => l.partNo && partKey(l.partNo).includes(no)) : [];
+  if (byNo.length) return byNo;
   let words = searchWords(gluedModels(q));
   const main = words.filter((w) => !STOP_WORDS.has(w));
   if (main.length) words = main;
@@ -1172,9 +1189,9 @@ function searchListings(list, q) {
   words = words.map((w) => { const b = brandOfWord(w); return b ? '@' + b : cityWord(w) || w; });
   if (!words.length) return list;
   const docs = list.map((l) => {
-    const c = CATEGORIES.find((x) => x.id === l.category) || { name: '' };
+    const c = anyCat(l.category) || { name: '' }, fit = l.fitCat && anyCat(l.fitCat);
     const text = [l.title, l.description, brandOf(l)].join(' ');
-    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, ...(c.id === 'tank' && bodyOf(l) ? ['автоцистерна цистерна'] : [c.name, kyName(c)]), bodyOf(l), KY_DICT[bodyOf(l)], l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.craneTons ? `${l.craneTons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
+    return { l, w: [...new Set([...brandsIn(text), brandOf(l)].filter(Boolean).map((b) => '@' + b)), ...new Set(searchWords([brandOf(l), l.title, l.description, ...(c.id === 'tank' && bodyOf(l) ? ['автоцистерна цистерна'] : [c.name, kyName(c)]), bodyOf(l), KY_DICT[bodyOf(l)], ...(c === PART ? [l.partGroup, KY_DICT[l.partGroup], l.partNo, l.cond, l.origin, fit?.name, fit && kyName(fit)] : []), l.city, l.place?.address, l.tons ? `${l.tons} т тонн` : '', l.craneTons ? `${l.craneTons} т тонн` : '', l.deal === 'sale' ? 'продажа сатуу' : 'аренда ижара'].join(' ')))] };
   });
   const has = (q1, w) => w === q1 || w === cut(q1, RU_END);
   // Название техники написано верно — не подменяем похожим: «грейдер» и «грейфер» разные машины
@@ -1315,7 +1332,7 @@ function byPrice(dir) {
   return (a, b) => (!a.price - !b.price) || (group(a) - group(b)) || dir * (a.price - b.price) || (b.ownerPro - a.ownerPro);
 }
 // Обычный порядок: ТОП, платный PRO, новые за сутки, остальные вперемешку. Порядок меняется раз в день, поэтому список не прыгает, пока его смотрят
-function mixed(list) {
+function mixed(list, max = 200) {
   const day = new Date(now() + KG_TIME).toISOString().slice(0, 10), tier = (l) => (l.top ? 0 : l.ownerPro ? 1 : l.createdAt > now() - DAY ? 2 : 3);
   const rows = list.map((l) => ({ l, t: tier(l), key: sha(day + l.id) }))
     .sort((a, b) => a.t - b.t || (a.t === 2 ? b.l.createdAt - a.l.createdAt : a.key < b.key ? -1 : 1));
@@ -1324,7 +1341,7 @@ function mixed(list) {
   for (let t = 0; t < 4; t++) {
     const rest = rows.filter((x) => x.t === t).map((x) => x.l), left = {};
     rest.forEach((l) => (left[l.ownerId] = (left[l.ownerId] || 0) + 1));
-    while (rest.length && out.length < 200) {
+    while (rest.length && out.length < max) {
       const last = out.at(-1)?.ownerId, many = Object.keys(left).find((o) => o !== last && left[o] * 2 > rest.length);
       const i = Math.max(0, rest.findIndex((l) => (many ? l.ownerId === many : l.ownerId !== last)));
       const [l] = rest.splice(i, 1);
@@ -1338,13 +1355,14 @@ app.get('/api/listings', (req, res) => {
   const sort = req.query.sort || 'mix';
   const vis = visibleFor(req.user);
   const list = searchListings(db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
-    (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal)), q).map((l) => listingView(l));
-  if (sort === 'mix') return res.json(mixed(list));
+    (category ? l.category === category : l.category !== 'part') && (!city || l.city === city) && (!deal || l.deal === deal)), q).map((l) => listingView(l));
+  const max = category === 'part' ? 1000 : 200; // запчастей у одного магазина десятки, а фильтруем их на странице
+  if (sort === 'mix') return res.json(mixed(list, max));
   // ТОП всегда первый. PRO выше остальных, кроме сортировки по цене: там порядок решает только цена
   const order = sort === 'cheap' ? byPrice(1) : sort === 'expensive' ? byPrice(-1)
     : (a, b) => (b.ownerPro - a.ownerPro) || (sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt);
   list.sort((a, b) => (b.top - a.top) || order(a, b));
-  res.json(list.slice(0, 200));
+  res.json(list.slice(0, max));
 });
 app.get('/api/listings/:id', (req, res) => {
   const l = db.listings.find((x) => x.id === req.params.id);
@@ -1370,7 +1388,11 @@ app.post('/api/listings', requireAuth, (req, res) => {
   const active = db.listings.filter((l) => l.ownerId === u.id && l.active).length;
   if (active >= lim.listings) return res.status(402).json({ error: isPro(u) ? 'Достигнут лимит объявлений' : `Бесплатно можно разместить ${lim.listings} объявление. Подключите PRO для неограниченного размещения.`, needPro: !isPro(u) });
   const title = String(b.title || '').trim().slice(0, 100);
-  if (!title || !catOpen(b.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  const part = b.category === 'part';
+  if (!title || !(part || catOpen(b.category)) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
+  if (part) Object.assign(b, { deal: 'sale', tons: '' });
+  const pf = part ? readPart(b) : {};
+  if (part && (!pf.partGroup || !pf.cond)) return res.status(400).json({ error: 'Укажите раздел и состояние запчасти' });
   const tons = readTons(b.tons), craneTons = readCrane(b, tons);
   if (tons === null || craneTons === null) return res.status(400).json({ error: TONS_ERROR });
   const bore = readBore(b);
@@ -1380,7 +1402,7 @@ app.post('/api/listings', requireAuth, (req, res) => {
     id: id(), ownerId: u.id, title, category: b.category, city: b.city,
     deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
-    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, craneTons, brand: readBrand(b.category, b.brand), body: readBody(b.category, b.body), ...bore,
+    description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || u.phone, tons, craneTons, brand: readBrand(b.category, b.brand), body: readBody(b.category, b.body), ...bore, ...pf,
     place: readPlace(b.place), photos, stats: Object.fromEntries(STAT_TYPES.map((t) => [t, []])), active: true, createdAt: now(),
   };
   db.listings.push(l); save();
@@ -1399,6 +1421,8 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
   if (!l) return res.status(404).json({ error: 'Объявление не найдено' });
   const b = req.body;
   const title = String(b.title || '').trim().slice(0, 100);
+  const part = l.category === 'part'; // запчасть не превращается в технику и наоборот
+  if (part) Object.assign(b, { category: 'part', deal: 'sale', tons: '' });
   if (!title || !(catOpen(b.category) || b.category === l.category) || !CITIES.includes(b.city)) return res.status(400).json({ error: 'Заполните название, категорию и город' });
   const tons = b.tons === undefined ? l.tons || 0 : readTons(b.tons), craneTons = readCrane(b, tons, l);
   if (tons === null || craneTons === null) return res.status(400).json({ error: TONS_ERROR });
@@ -1408,6 +1432,7 @@ app.post('/api/listings/:id/edit', requireAuth, (req, res) => {
     title, tons, craneTons, body: readBody(b.category, b.body === undefined ? l.body : b.body), ...bore, brand: readBrand(b.category, b.brand === undefined ? l.brand : b.brand), category: b.category, city: b.city, deal: b.deal === 'sale' ? 'sale' : 'rent', price: Math.max(0, Number(b.price) || 0),
     priceUnit: b.deal === 'sale' ? '' : String(b.priceUnit || 'час').slice(0, 10),
     description: String(b.description || '').slice(0, 2000), phone: normPhone(b.phone) || req.user.phone,
+    ...(part ? readPart(b, l) : {}),
     place: readPlace(b.place), photos: mergePhotos(l.photos, b.photos, Math.max(limits(req.user).photos, l.photos.length)), updatedAt: now(),
   });
   save();
@@ -1521,15 +1546,17 @@ app.get('/api/requests/:id', (req, res) => {
 app.get('/api/my/requests', requireAuth, (req, res) => res.json(db.requests.filter((r) => r.ownerId === req.user.id).sort((a, b) => b.createdAt - a.createdAt).map((r) => requestView(r, req.user))));
 // Сообщение о новой заявке в канал Telegram. Телефона в нём нет: номер клиента видит только тот, кто откликнулся на сайте
 const requestPost = (r, site) => {
-  const c = CATEGORIES.find((x) => x.id === r.category), ky = kyName(c);
-  return [`🆕 Жаңы буйрутма · Новая заявка`, '', `${c.name}${ky && ky !== c.name ? ' · ' + ky : ''}`, `📍 ${r.city}`, r.date ? `🗓 ${r.date}` : null, r.budget ? `💰 ${r.budget.toLocaleString('ru-RU')} сом` : null, '', r.description.slice(0, 500), '', `${site}/request/${r.id}`]
+  const c = anyCat(r.category), ky = kyName(c), fit = r.fitCat && anyCat(r.fitCat);
+  const about = [fit && fit.name, r.brand, r.partNo && '№ ' + r.partNo].filter(Boolean).join(', ');
+  return [`🆕 Жаңы буйрутма · Новая заявка`, '', `${c.name}${ky && ky !== c.name ? ' · ' + ky : ''}`, about ? `🔩 ${about}` : null, `📍 ${r.city}`, r.date ? `🗓 ${r.date}` : null, r.budget ? `💰 ${r.budget.toLocaleString('ru-RU')} сом` : null, '', r.description.slice(0, 500), '', `${site}/request/${r.id}`]
     .filter((x) => x !== null).join('\n');
 };
 app.post('/api/requests', requireAuth, (req, res) => {
   const b = req.body;
-  if (!catOpen(b.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
+  const part = b.category === 'part';
+  if (!(part || catOpen(b.category)) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: part ? 'Укажите город и какая запчасть нужна' : 'Укажите технику, город и что нужно сделать' });
   if (db.requests.filter((x) => x.ownerId === req.user.id && x.createdAt > now() - DAY).length >= REQUESTS_PER_DAY) return res.status(429).json({ error: `За сутки можно подать до ${REQUESTS_PER_DAY} заявок. Попробуйте завтра` });
-  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true, status: 'open', offers: [], createdAt: now(),
+  const r = { id: id(), ownerId: req.user.id, category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0), description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true, status: 'open', offers: [], createdAt: now(), ...(part ? readPart(b) : {}),
     place: readPlace(b.place), photos: (Array.isArray(b.photos) ? b.photos : []).slice(0, REQUEST_PHOTOS).map(savePhoto).filter(Boolean) };
   r.expiresAt = requestUntil(r.date, r.createdAt);
   db.requests.push(r); save();
@@ -1547,10 +1574,11 @@ app.post('/api/requests/:id/edit', requireAuth, (req, res) => {
   if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
   if (r.status !== 'open') return res.status(400).json({ error: 'Закрытую заявку изменить нельзя' });
   const b = req.body;
+  if (r.category === 'part') b.category = 'part';
   if (!(catOpen(b.category) || b.category === r.category) || !CITIES.includes(b.city) || !String(b.description || '').trim()) return res.status(400).json({ error: 'Укажите технику, город и что нужно сделать' });
   Object.assign(r, {
     category: b.category, city: b.city, date: exactDate(b.date, now()), budget: Math.max(0, Number(b.budget) || 0),
-    description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true,
+    description: String(b.description).slice(0, 1000), phone: normPhone(b.phone) || req.user.phone, noWa: b.noWa === true, ...(r.category === 'part' ? readPart(b, r) : {}),
     place: readPlace(b.place), photos: mergePhotos(r.photos, b.photos, REQUEST_PHOTOS), updatedAt: now(),
   });
   // Правка не продлевает живую заявку, но срок не раньше дня работ; истёкшую снова показываем
@@ -1582,7 +1610,7 @@ app.post('/api/requests/:id/renew', requireAuth, (req, res) => {
   res.json(requestView(r, req.user));
 });
 // Вид техники и город для уведомлений, на двух языках
-const reqNames = (r) => { const c = CATEGORIES.find((x) => x.id === r.category) || { name: 'Техника' }; return [c.name, kyName(c) || c.name].map((n) => n + ', ' + r.city); };
+const reqNames = (r) => { const c = anyCat(r.category) || { name: 'Техника' }; return [c.name, kyName(c) || c.name].map((n) => n + ', ' + r.city); };
 // Клиент выбрал исполнителя: заявка закрывается. Пустой offerId отменяет выбор и снова открывает заявку
 app.post('/api/requests/:id/choose', requireAuth, (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
@@ -1990,7 +2018,7 @@ app.post('/api/payments/:id/code', requireAuth, (req, res) => {
 
 // --- Админ: проверка оплат
 // ---------- Виды техники ----------
-const catUsed = (cid) => db.listings.filter((l) => l.category === cid).length + db.requests.filter((r) => r.category === cid).length + db.drivers.filter((d) => d.categories.includes(cid)).length;
+const catUsed = (cid) => [...db.listings, ...db.requests].filter((x) => x.category === cid || x.fitCat === cid).length + db.drivers.filter((d) => d.categories.includes(cid)).length;
 const adminCats = () => CATEGORIES.map((c) => ({ ...c, hidden: !!c.hidden, custom: !!c.custom, ky: kyName(c), ownImage: !!db.cats.edit[c.id]?.image, used: catUsed(c.id) }));
 const catName = (v) => String(v || '').replace(/[<>"&]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
 const catsChanged = (res) => { buildCats(); buildCatWords(); save(); res.json(adminCats()); };

@@ -181,7 +181,7 @@ const draft = {
   get(k) { try { return JSON.parse(localStorage.getItem('draft:' + k)) || {}; } catch { return {}; } },
   set(k, v) { try { localStorage.setItem('draft:' + k, JSON.stringify(v)); } catch { /* память браузера заполнена */ } },
   clear(k) { localStorage.removeItem('draft:' + k); delete this.photos[k]; },
-  clearAll() { ['listing', 'request', 'driver'].forEach((k) => this.clear(k)); },
+  clearAll() { ['listing', 'request', 'driver', 'part', 'needpart'].forEach((k) => this.clear(k)); },
   // extra — то, чего нет в полях формы (аренда или продажа, отмеченная техника)
   bind(k, form, extra = () => ({})) {
     const saved = this.get(k).fields || {};
@@ -366,7 +366,7 @@ function cardHtml(l) {
     <div class="ph">${l.photos?.[0] ? `<img class="pimg" src="${esc(small(l.photos[0]))}" alt="${esc(l.title)}" loading="lazy" decoding="async">` : `<img class="cimg" src="${catImg(l.category)}" alt="${esc(c.name)}">`}${l.ownerPro ? '<span class="badge">⭐ PRO</span>' : ''}${l.top ? '<span class="vip">🔥 ТОП</span>' : ''}${heart(l.id)}</div>
     <div class="b"><div class="price">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
     <div class="ttl">${esc(l.title)}</div>
-    <span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}
+    ${l.category === 'part' ? partTags(l) : `<span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span>`}<span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}
     ${l.ownerRating?.count ? `<div class="rating sm" style="margin-top:4px"><span class="stars">★</span> ${l.ownerRating.avg.toFixed(1)} <span class="muted">(${l.ownerRating.count})</span></div>` : ''}</div></a>`;
 }
 
@@ -388,13 +388,13 @@ const FILTERS = {
   crane: (l, v) => l.craneTons > 0 && CRANE_TONS.find((x) => x.id === v).ok(l.craneTons),
   tons: (l, v) => l.tons > 0 && [...TONS, ...TONS_LIGHT].find((x) => x.id === v).ok(l.tons),
 };
+const chipRow = (k, all, arr, cur) => {
+  const items = arr.filter((x) => x.n || cur === x.id);
+  return items.length ? `<div class="chips">${[{ id: '', name: all }, ...items].map((x) => `<button type="button" class="chip ${cur === x.id ? 'on' : ''}" data-f="${k}" data-v="${esc(x.id)}" aria-pressed="${cur === x.id}"><span>${esc(x.name)}</span>${x.n === undefined ? '' : ` <small>${x.n}</small>`}</button>`).join('')}</div>` : '';
+};
 const fits = (l, skip) => Object.keys(FILTERS).every((k) => k === skip || !state[k] || FILTERS[k](l, state[k]));
 function chipsHtml(list) {
-  const row = (k, all, arr) => {
-    const items = arr.map((x) => ({ ...x, n: list.filter((l) => fits(l, k) && FILTERS[k](l, x.id)).length })).filter((x) => x.n || state[k] === x.id);
-    return items.length ? `<div class="chips">${[{ id: '', name: all }, ...items].map((x) => `<button type="button" class="chip ${state[k] === x.id ? 'on' : ''}" data-f="${k}" data-v="${esc(x.id)}" aria-pressed="${state[k] === x.id}"><span>${esc(x.name)}</span>${x.n === undefined ? '' : ` <small>${x.n}</small>`}</button>`).join('')}</div>` : '';
-  };
-  const same = (arr) => arr.map((x) => ({ id: x, name: x }));
+  const row = (k, all, arr) => chipRow(k, all, arr.map((x) => ({ ...x, n: list.filter((l) => fits(l, k) && FILTERS[k](l, x.id)).length })), state[k]);
   const names = META.brands?.[state.category];
   const units = state.unit || new Set(list.map((l) => (l.deal === 'sale' ? 'sale' : l.priceUnit))).size > 1;
   const byUnit = units && ['cheap', 'expensive'].includes(state.sort) ? row('unit', 'Любая цена', UNITS) : '';
@@ -432,7 +432,7 @@ function bindBrand(form, changed = () => {}) {
   return drawAll;
 }
 async function pageHome() {
-  $app.innerHTML = `<div id="installSlot"></div>
+  $app.innerHTML = `<div id="installSlot"></div>${partsSeg()}
     <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Кран, яма, мусор…" value="${esc(state.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a><div class="sugg" id="sugg" hidden></div></form>
     <div class="cats">${[{ id: '', name: 'Все' }, ...META.categories].map((c) => `<button type="button" class="cat ${state.category === c.id ? 'on' : ''}" data-c="${c.id}"><img src="${catImg(c.id)}" alt=""><span>${esc(tileName(c))}</span></button>`).join('')}</div>
     <button type="button" class="allcats" id="allcats" aria-expanded="false"></button>
@@ -454,7 +454,8 @@ async function pageHome() {
     box.innerHTML = chipsHtml(found);
     const list = found.filter((l) => fits(l));
     document.getElementById('list').innerHTML = list.length ? list.map(cardHtml).join('')
-      : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a></div>`;
+      : `<div class="empty" style="grid-column:1/-1"><div>🔍</div>Ничего не найдено.<br>Оставьте заявку — владельцы техники сами предложат цену.<br><br><a class="btn sm" href="#/new?t=request">Оставить заявку</a>${state.q ? '<br><br><a class="btn sm ghost" href="#/parts" id="inparts">🔩 Искать в запчастях</a>' : ''}</div>`;
+    const inParts = document.getElementById('inparts'); if (inParts) inParts.onclick = () => { pstate.q = state.q; };
   };
   document.getElementById('chips').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { state[b.dataset.f] = b.dataset.v; draw(); } };
   document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); state.q = q.value; hideSugg(); q.blur(); reload(); };
@@ -508,7 +509,7 @@ async function pageListing(id) {
       <div class="gwrap"><div class="gallery">${gal}</div>${l.photos.length > 1 ? arrows + `<span class="gcount">1 / ${l.photos.length}</span>` : ''}</div>${l.photos.length > 1 ? `<div class="gthumbs">${l.photos.map((p, i) => `<button type="button" class="${i ? '' : 'on'}" aria-label="Фото ${i + 1}"><img src="${esc(small(p))}" alt=""></button>`).join('')}</div>` : ''}
       <h1 style="margin-top:8px">${esc(l.title)}</h1>
       <div class="price" style="font-size:24px">${l.price ? money(l.price) : 'Договорная'}${l.priceUnit ? ` <span class="muted">/ ${esc(l.priceUnit)}</span>` : ''}</div>
-      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span><span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span><span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}</p>${placeHtml(l.place)}
+      <p><span class="tag">${catIcon(l.category)} ${esc(c.name)}</span>${l.category === 'part' ? partTags(l, true) : `<span class="tag">${l.deal === 'sale' ? 'Продажа' : 'Аренда'}</span>`}<span class="tag">📍 ${esc(l.city)}</span>${brandTag(l)}${bodyTag(l)}${tonsTag(l)}${boreTag(l)}</p>${placeHtml(l.place)}
       <div class="desc">${esc(l.description) || '<span class="muted">Без описания</span>'}</div>
       <p class="muted">${ago(l.createdAt)} · 👁 ${l.views}</p>${l.stats ? '' : reportBtn('listing', l.id)}
     </div>
@@ -599,13 +600,18 @@ async function pageRequests() {
   $app.innerHTML = `
     <div class="hero"><h1>Заявки клиентов</h1><p>Клиент пишет, что нужно, и свою цену. Владельцы техники откликаются со своим предложением.</p>
     <a class="btn" href="#/new?t=request">+ Оставить заявку</a></div>
+    <div class="seg" id="rkind">${[['', 'Все'], ['tech', '🚜 Техника'], ['part', '🔩 Запчасти']].map(([k, n]) => `<button type="button" data-k="${k}">${n}</button>`).join('')}</div>
     <div class="filters">${catSelect('id="rc"', state.category, 'Вся техника')}<select id="rcity">${opts(META.cities, state.city, 'Все города')}</select></div>
     <div id="rl"><div class="muted">Загрузка…</div></div>`;
   const reload = async () => {
-    const list = await api('/api/requests?' + new URLSearchParams({ category: state.category, city: state.city }));
+    const k = state.reqKind || '', all = await api('/api/requests?' + new URLSearchParams({ city: state.city }));
+    const list = all.filter((r) => (!k || (r.category === 'part') === (k === 'part')) && (!state.category || r.category === state.category || r.fitCat === state.category));
+    document.querySelectorAll('#rkind button').forEach((b) => b.classList.toggle('on', b.dataset.k === k));
+    document.querySelector('.hero .btn').href = '#/new?t=' + (k === 'part' ? 'needpart' : 'request');
     document.getElementById('rl').innerHTML = list.length ? list.map(reqHtml).join('') : '<div class="empty"><div>📋</div>Пока нет открытых заявок</div>';
     bindOffers(reload);
   };
+  document.querySelectorAll('#rkind button').forEach((b) => b.onclick = () => { state.reqKind = b.dataset.k; reload(); });
   document.getElementById('rc').onchange = (e) => { state.category = e.target.value; reload(); };
   document.getElementById('rcity').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
   await reload();
@@ -624,10 +630,10 @@ function reqHtml(r) {
   if (r.mine) action = `<p class="muted">Это ваша заявка · откликов: ${r.offersCount}. <a href="#/profile" style="color:var(--acc2)">Смотреть отклики</a></p>`;
   else if (r.chosen === 'other') action = '<p class="muted">Клиент выбрал другого исполнителя.</p>';
   else if (r.myOffer) action = `${r.chosen === 'me' ? '<div class="okbar">🎉 Клиент выбрал вас! Свяжитесь с ним.</div>' : r.status !== 'open' ? '<p class="muted">Клиент закрыл заявку.</p>' : ''}${r.status !== 'open' ? (r.myOffer.price ? `<p class="muted">Ваша цена: ${money(r.myOffer.price)}</p>` : '') : `<p class="muted">${r.myOffer.price ? `✅ Вы предложили ${money(r.myOffer.price)}. Клиент свяжется с вами.` : '✅ Вы откликнулись. Клиент свяжется с вами.'}</p>`}${r.myOffer.comment ? `<div class="desc muted">${esc(r.myOffer.comment)}</div>` : ''}${r.phone ? `<div class="row rcall"><a class="btn green sm" href="tel:${esc(r.phone)}">📞 Позвонить</a>${r.noWa ? '' : `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(r.phone, WA_TEXT.request(c.name, r.id)))}">WhatsApp</a>`}</div>` : ''}`;
-  else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="Приеду завтра, доставка включена…" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
+  else action = `<form class="offer-f" data-id="${r.id}" style="margin-top:10px"><input name="comment" maxlength="300" placeholder="${r.category === 'part' ? 'Есть в наличии, новая, отправлю сегодня…' : 'Приеду завтра, доставка включена…'}" aria-label="Комментарий к отклику" style="margin-bottom:8px"><div class="row"><input name="price" type="number" inputmode="numeric" placeholder="Ваша цена, сом" value="${r.budget || ''}" required><button class="btn sm dark">Откликнуться</button></div></form>`;
   return `<div class="req ${r.vip ? 'is-vip' : ''}"><div class="hd"><span><b class="cname">${catIcon(r.category)} ${esc(c.name)}</b>${r.vip ? ' <span class="vip">👑 VIP</span>' : ''}</span><span class="muted">${ago(r.createdAt)}</span></div>
     <div class="desc">${esc(r.description)}</div>${thumbs(r.photos)}
-    <p style="margin:8px 0"><span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>${placeHtml(r.place)}
+    <p style="margin:8px 0">${r.category === 'part' ? partTags(r, true) + brandTag(r) : ''}<span class="tag">📍 ${esc(r.city)}</span>${r.date ? `<span class="tag">🗓 ${esc(r.date)}</span>` : ''}<span class="tag">Откликов: ${r.offersCount}</span></p>${placeHtml(r.place)}
     <div class="muted" style="font-size:13px">Клиент: <a href="#/user/${r.ownerId}">${esc(r.ownerName)}</a> ${r.phoneOk ? '<span class="vbadge">✅ Номер подтверждён</span> ' : ''}${r.ownerRating.count ? `<span class="stars">★</span> ${r.ownerRating.avg.toFixed(1)}` : ''}${r.mine ? '' : ' · ' + reportBtn('request', r.id)}</div>
     <div class="price">${r.budget ? 'Бюджет: ' + money(r.budget) : 'Цена — по предложению'}</div>${action}</div>`;
 }
@@ -642,19 +648,21 @@ function bindOffers(reload, back = '#/requests') {
 
 const bindTabs = () => document.querySelectorAll('.seg [data-t]').forEach((b) => b.onclick = () => { state.newTab = b.dataset.t; history.replaceState(history.state, '', '#/new'); pageNew(new URLSearchParams()); });
 async function pageNew(params) {
-  if (params.get('t')) state.newTab = ['request', 'driver'].includes(params.get('t')) ? params.get('t') : 'listing';
+  if (params.get('t')) state.newTab = ['request', 'driver', 'part', 'needpart'].includes(params.get('t')) ? params.get('t') : 'listing';
   const t = state.newTab;
   const city = state.city || META.cities[0];
-  let html = `<h1>Подать</h1><div class="seg seg3"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">Есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Нужна техника</button><button data-t="driver" class="${t === 'driver' ? 'on' : ''}">Я водитель</button></div>`;
+  let html = `<h1>Подать</h1><div class="seg seg3"><button data-t="listing" class="${t === 'listing' ? 'on' : ''}">Есть техника</button><button data-t="request" class="${t === 'request' ? 'on' : ''}">Нужна техника</button><button data-t="driver" class="${t === 'driver' ? 'on' : ''}">Я водитель</button></div><div class="seg seg3"><button data-t="part" class="${t === 'part' ? 'on' : ''}">🔩 Продаю запчасть</button><button data-t="needpart" class="${t === 'needpart' ? 'on' : ''}">🔍 Ищу запчасть</button></div>`;
   // Заявку заполняют без входа, номер спросим при отправке. Для объявления и анкеты номер нужен сразу
+  if (t === 'needpart') return pagePartRequest(html);
   if (!ME && t !== 'request') {
-    const [what, icon] = t === 'driver' ? ['заполнить анкету водителя', '👷'] : ['подать объявление', '🚜'];
+    const [what, icon] = t === 'driver' ? ['заполнить анкету водителя', '👷'] : t === 'part' ? ['подать объявление', '🔩'] : ['подать объявление', '🚜'];
     $app.innerHTML = html + `<div class="box center guest"><div class="ic">${icon}</div><p>Чтобы ${what}, войдите или создайте профиль. Это бесплатно.</p><button type="button" class="btn" id="enter">${LOGIN_TITLE}</button></div>`; bindTabs();
     const enter = async () => { if (await ensureLogin('#/new?t=' + t, `Чтобы ${what}, введите номер телефона. Это бесплатно.`)) pageNew(new URLSearchParams()); };
     document.getElementById('enter').onclick = enter;
     return void enter();
   }
   if (t === 'driver') return pageDriverForm(html, city);
+  if (t === 'part') return pagePartForm(html);
   if (t === 'listing') {
     const left = ME.limits.listings - ME.usage.listings;
     if (!ME.user.pro && canPay()) html += `<div class="probar"><span>Бесплатно: ${ME.limits.listings} объявление, до ${ME.limits.photos} фото. С PRO — без ограничений и в топе поиска.</span><a class="btn sm" href="#/pro">PRO</a></div>`;
@@ -993,6 +1001,7 @@ async function pageEditListing(id) {
   if (!ME) return void needLogin('#/edit-listing/' + id, true);
   const l = await api('/api/listings/' + id);
   if (!l.stats) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Можно изменить только своё объявление</div>');
+  if (l.category === 'part') return pagePartForm('<h1>Изменить объявление</h1>', l);
   let deal = l.deal;
   const photos = [...l.photos];
   $app.innerHTML = `<h1>Изменить объявление</h1><form id="lf" class="box">
@@ -1023,6 +1032,7 @@ async function pageEditRequest(id) {
   if (!ME) return void needLogin('#/edit-request/' + id, true);
   const r = await api('/api/my/requests/' + id);
   if (r.status !== 'open') return ($app.innerHTML = '<div class="empty"><div>🔒</div>Закрытую заявку изменить нельзя</div>');
+  if (r.category === 'part') return pagePartRequest('<h1>Изменить заявку</h1>', r);
   const photos = [...(r.photos || [])];
   $app.innerHTML = `<h1>Изменить заявку</h1><form id="rf" class="box">
     <div class="row"><div><label>Какая техника *</label>${catSelect('name="category"', r.category)}</div><div><label>Город *</label><select name="city">${opts(META.cities, r.city)}</select></div></div>
@@ -1043,6 +1053,106 @@ async function pageEditRequest(id) {
       await api(`/api/requests/${id}/edit`, { method: 'POST', body: { category: f.category.value, city: f.city.value, description: f.description.value, date: f.date.value, budget: f.budget.value, phone: f.phone.value, noWa: !f.wa.checked, place: readPlace(f), photos } });
       toast('Изменения сохранены'); location.hash = '#/profile';
     } catch (err) { handleErr(err); }
+  };
+}
+
+// ---------- Запчасти: объявления и заявки с category 'part' ----------
+const partsSeg = (on) => `<div class="seg"><button type="button" data-go="#/" class="${on ? '' : 'on'}">🚜 Техника</button><button type="button" data-go="#/parts" class="${on ? 'on' : ''}">🔩 Запчасти</button></div>`;
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b && location.hash !== b.dataset.go) location.hash = b.dataset.go; });
+const partTags = (l, full) => [l.cond, full && l.origin, full && l.partGroup, l.fitCat && cat(l.fitCat).name].filter(Boolean).map((x) => `<span class="tag">${esc(x)}</span>`).join('') + (full && l.partNo ? `<span class="tag notr">№ ${esc(l.partNo)}</span>` : '');
+const pstate = { q: '', fitCat: '', sort: 'mix', partGroup: '', cond: '', brand: '' };
+const same = (arr) => arr.map((x) => ({ id: x, name: x }));
+async function pageParts() {
+  $app.innerHTML = `${partsSeg(true)}
+    <form class="search" id="sf"><input id="q" type="search" autocomplete="off" placeholder="Название или номер" value="${esc(pstate.q)}"><button class="btn sm">Найти</button><a class="favlink" href="#/favorites" aria-label="Избранное">❤️</a></form>
+    <div class="row" style="margin-bottom:12px"><a class="btn sm" href="#/new?t=needpart">🔍 Ищу запчасть</a><a class="btn sm ghost" href="#/new?t=part">+ Продать запчасть</a></div>
+    <div class="filters">${catSelect('id="pfit"', pstate.fitCat, 'Вся техника')}<select id="city">${opts(META.cities, state.city, 'Все города')}</select>
+      <select id="sort">${opts([{ id: 'mix', name: 'Рекомендуемые' }, { id: 'new', name: 'Новые' }, { id: 'cheap', name: 'Дешевле' }, { id: 'expensive', name: 'Дороже' }, { id: 'rating', name: 'По рейтингу' }], pstate.sort)}</select></div>
+    <div id="chips"></div>
+    <div id="list" class="grid"><div class="muted">Загрузка…</div></div>`;
+  let found = [];
+  const KEYS = ['partGroup', 'cond', 'brand'];
+  // Запчасть без указанной техники подходит к любой, поэтому при выборе техники её тоже показываем
+  const ok = (l, skip) => (!pstate.fitCat || !l.fitCat || l.fitCat === pstate.fitCat) && KEYS.every((k) => k === skip || !pstate[k] || l[k] === pstate[k]);
+  const draw = () => {
+    const box = document.getElementById('chips'); if (!box) return;
+    const row = (k, all, arr) => chipRow(k, all, arr.map((x) => ({ ...x, n: found.filter((l) => ok(l, k) && l[k] === x.id).length })), pstate[k]);
+    box.innerHTML = row('partGroup', 'Все запчасти', same(META.parts.groups)) + row('cond', 'Новые и б/у', same(META.parts.conds)) + row('brand', 'Все марки', same(META.brands.part));
+    const list = found.filter((l) => ok(l));
+    document.getElementById('list').innerHTML = list.length ? list.map(cardHtml).join('')
+      : '<div class="empty" style="grid-column:1/-1"><div>🔩</div>Такой запчасти пока нет.<br>Напишите, что ищете, и продавцы ответят сами.<br><br><a class="btn sm" href="#/new?t=needpart">Ищу запчасть</a></div>';
+  };
+  const reload = async () => { found = await api('/api/listings?' + new URLSearchParams({ category: 'part', q: pstate.q, city: state.city, sort: pstate.sort })); draw(); };
+  const q = document.getElementById('q');
+  document.getElementById('chips').onclick = (e) => { const b = e.target.closest('[data-f]'); if (b) { pstate[b.dataset.f] = b.dataset.v; draw(); } };
+  document.getElementById('sf').onsubmit = (e) => { e.preventDefault(); pstate.q = q.value; q.blur(); reload(); };
+  q.oninput = () => { if (!q.value.trim() && pstate.q) { pstate.q = ''; reload(); } };
+  document.getElementById('pfit').onchange = (e) => { pstate.fitCat = e.target.value; draw(); };
+  document.getElementById('city').onchange = (e) => { state.city = e.target.value; localStorage.setItem('city', state.city); reload(); };
+  document.getElementById('sort').onchange = (e) => { pstate.sort = e.target.value; reload(); };
+  await reload();
+}
+// Марки зависят от техники: для экскаватора одни, для самосвала другие. Выбранную раньше марку не теряем
+const partBrands = (fit, v) => { const a = META.brands[fit] || META.brands.part; return opts(v && !a.includes(v) ? [v, ...a] : a, v, 'Любая марка'); };
+const partFields = (l, need) => `
+  <div class="row"><div><label>Для какой техники</label>${catSelect('name="fitCat"', l.fitCat || '', 'Любая техника')}</div><div><label>Марка техники</label><select name="brand">${partBrands(l.fitCat, l.brand)}</select></div></div>
+  <div class="row"><div><label>${need ? 'Раздел' : 'Раздел *'}</label><select name="partGroup" ${need ? '' : 'required'}>${opts(META.parts.groups, l.partGroup, need ? 'Не знаю' : 'Выберите')}</select></div><div><label>Номер детали</label><input name="partNo" maxlength="40" autocomplete="off" value="${esc(l.partNo || '')}" placeholder="Если знаете"></div></div>`;
+const partBody = (f) => ({ category: 'part', ...Object.fromEntries(['fitCat', 'brand', 'partGroup', 'partNo', 'cond', 'origin'].filter((k) => f.elements[k]).map((k) => [k, f.elements[k].value])) });
+const bindPart = (f) => f.fitCat.addEventListener('change', () => { f.brand.innerHTML = partBrands(f.fitCat.value, f.brand.value); });
+// Продаю запчасть: новое объявление (l нет) или правка своего
+function pagePartForm(head, l) {
+  const x = l || {}, max = Math.max(ME.limits.photos, x.photos?.length || 0), left = l ? 1 : ME.limits.listings - ME.usage.listings;
+  const photos = l ? [...l.photos] : (draft.photos.part ||= []);
+  $app.innerHTML = head + `<form id="pf1" class="box">
+    <label style="margin-top:0">Фото (до ${max})</label><div class="photos" id="ph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="pf"></label></div>
+    <label>Название *</label><input name="title" maxlength="100" value="${esc(x.title || '')}" placeholder="Например: Гидронасос Komatsu PC200" required>
+    <div class="row"><div><label>Состояние *</label><select name="cond" required>${opts(META.parts.conds, x.cond, 'Выберите')}</select></div><div><label>Оригинал или аналог</label><select name="origin">${opts(META.parts.origins, x.origin, 'Не указано')}</select></div></div>
+    ${partFields(x)}
+    <div class="row"><div><label>Цена, сом</label><input name="price" type="number" inputmode="numeric" value="${x.price || ''}" placeholder="0 = договорная"></div><div><label>Город *</label><select name="city">${opts(META.cities, x.city || state.city || META.cities[0])}</select></div></div>
+    ${placeField(x.place, 'Где забрать', PLACE_LISTING[1])}
+    <label>Описание</label><textarea name="description" placeholder="Для каких моделей подходит, состояние, доставка">${esc(x.description || '')}</textarea>
+    <label>Телефон для связи</label><input name="phone" type="tel" value="${esc(x.phone || ME.user.phone)}">
+    <br>${l ? '<div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div>' : `<button class="btn" ${left <= 0 ? 'disabled' : ''}>Опубликовать</button>${left <= 0 ? '<p class="muted">Лимит объявлений исчерпан. Снимите старое объявление в профиле.</p>' : ''}`}</form>`;
+  if (!l) bindTabs();
+  const form = document.getElementById('pf1'), save = l ? () => {} : draft.bind('part', form);
+  bindPart(form); bindPlace(form, !l, save);
+  bindPhotoPicker('ph', 'pf', photos, max);
+  form.onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'), name = btn.textContent; btn.disabled = true; btn.textContent = l ? 'Сохраняем…' : 'Публикуем…';
+    try {
+      const r = await api(l ? `/api/listings/${l.id}/edit` : '/api/listings', { method: 'POST', body: { ...partBody(f), title: f.title.value, city: f.city.value, price: f.price.value, description: f.description.value, phone: f.phone.value, place: readPlace(f), photos } });
+      if (!l) { draft.clear('part'); await loadMe(); setTimeout(() => topSheet(r.id), 900); }
+      toast(l ? 'Изменения сохранены' : 'Объявление опубликовано!'); location.hash = '#/listing/' + r.id;
+    } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = name; }
+  };
+}
+// Ищу запчасть: новая заявка (r нет) или правка своей
+function pagePartRequest(head, r) {
+  const x = r || {}, photos = r ? [...(r.photos || [])] : (draft.photos.needpart ||= []);
+  $app.innerHTML = head + `<form id="pr1" class="box">
+    ${r ? '' : '<p class="muted" style="margin-top:0">Напишите, какая запчасть нужна. Продавцы увидят заявку и предложат свою цену.</p>'}
+    <label>Какая запчасть нужна *</label><textarea name="description" required placeholder="Например: гидронасос на Komatsu PC200-8, можно б/у">${esc(x.description || '')}</textarea>
+    <label>Фото (до ${META.requestPhotos})</label><p class="hint">📸 Сфотографируйте старую деталь и номер на ней, а также табличку техники. Так продавец точно поймёт, что подойдёт.</p>
+    <div class="photos" id="rph"><label class="add">＋<input type="file" accept="image/*" multiple hidden id="rpf"></label></div>
+    ${partFields(x, true)}
+    <div class="row"><div><label>Ваша цена, сом</label><input name="budget" type="number" inputmode="numeric" value="${x.budget || ''}" placeholder="Необязательно"></div><div><label>Город *</label><select name="city">${opts(META.cities, x.city || state.city || META.cities[0])}</select></div></div>
+    ${ME ? `<label>Телефон</label><input name="phone" type="tel" value="${esc(x.phone || ME.user.phone)}">` : ''}
+    ${waField(x.noWa)}
+    <br>${r ? '<div class="row"><a class="btn ghost" href="#/profile">Отмена</a><button class="btn">Сохранить изменения</button></div>' : '<button class="btn">Отправить заявку</button>'}</form>`;
+  if (!r) bindTabs();
+  const form = document.getElementById('pr1');
+  if (!r) draft.bind('needpart', form);
+  bindPart(form);
+  bindPhotoPicker('rph', 'rpf', photos, META.requestPhotos);
+  form.onsubmit = async (e) => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector('button.btn:not([type])'), name = btn.textContent;
+    if (!ME && !(await ensureLogin('#/new?t=needpart', 'Заявка готова. Введите номер телефона, на него придут ответы продавцов.'))) return;
+    btn.disabled = true; btn.textContent = 'Отправляем…';
+    try {
+      const nr = await api(r ? `/api/requests/${r.id}/edit` : '/api/requests', { method: 'POST', body: { ...partBody(f), description: f.description.value, city: f.city.value, budget: f.budget.value, phone: f.phone?.value, noWa: !f.wa.checked, photos } });
+      if (!r) { draft.clear('needpart'); setTimeout(() => vipSheet(nr.id), 900); }
+      toast(r ? 'Изменения сохранены' : 'Заявка отправлена! Ждите откликов'); location.hash = '#/profile';
+    } catch (err) { handleErr(err); btn.disabled = false; btn.textContent = name; }
   };
 }
 
@@ -1673,12 +1783,12 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', request: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', parts: 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', request: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   document.querySelectorAll('.modal.login').forEach((m) => m.remove());
   try {
-    const pages = { favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, request: () => pageRequest(parts[1]), drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
+    const pages = { parts: pageParts, favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, request: () => pageRequest(parts[1]), drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
