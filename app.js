@@ -8,7 +8,7 @@ const testPay = () => !!ME?.payTest;
 const canPay = () => !IOS_APP && (!!META?.pay || testPay());
 const testNote = () => testPay() ? '<div class="probar">🧪 Тестовый режим Finik: оплату видите только вы</div>' : '';
 if (IOS_APP) document.documentElement.classList.add('ios-app');
-const state = { q: '', category: '', brand: '', body: '', tons: '', unit: '', city: localStorage.getItem('city') || '', deal: '', sort: 'new', newTab: 'listing', authTab: 'login' };
+const state = { q: '', category: '', brand: '', body: '', tons: '', unit: '', city: localStorage.getItem('city') || '', deal: '', sort: 'mix', newTab: 'listing', authTab: 'login' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => Number(n || 0).toLocaleString('ru-RU') + ' сом';
@@ -429,7 +429,7 @@ async function pageHome() {
     <div class="filters">
       <select id="city">${opts(META.cities, state.city, 'Все города')}</select>
       <select id="deal">${opts([{ id: 'rent', name: 'Аренда' }, { id: 'sale', name: 'Продажа' }], state.deal, 'Аренда и продажа')}</select>
-      <select id="sort">${opts([{ id: 'new', name: 'Новые' }, { id: 'cheap', name: 'Дешевле' }, { id: 'expensive', name: 'Дороже' }, { id: 'rating', name: 'По рейтингу' }], state.sort)}</select>
+      <select id="sort">${opts([{ id: 'mix', name: 'Рекомендуемые' }, { id: 'new', name: 'Новые' }, { id: 'cheap', name: 'Дешевле' }, { id: 'expensive', name: 'Дороже' }, { id: 'rating', name: 'По рейтингу' }], state.sort)}</select>
     </div>
     <div id="chips"></div>
     <div id="list" class="grid"><div class="muted">Загрузка…</div></div>`;

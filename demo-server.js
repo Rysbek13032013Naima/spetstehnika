@@ -1294,12 +1294,32 @@ function byPrice(dir) {
   const group = (l) => (l.deal === 'sale' ? (dir > 0 ? 99 : -1) : (PRICE_UNITS.indexOf(l.priceUnit) + 1 || 50));
   return (a, b) => (!a.price - !b.price) || (group(a) - group(b)) || dir * (a.price - b.price) || (b.ownerPro - a.ownerPro);
 }
+// Обычный порядок: ТОП, платный PRO, новые за сутки, остальные вперемешку. Порядок меняется раз в день, поэтому список не прыгает, пока его смотрят
+function mixed(list) {
+  const day = new Date(now() + KG_TIME).toISOString().slice(0, 10), tier = (l) => (l.top ? 0 : l.ownerPro ? 1 : l.createdAt > now() - DAY ? 2 : 3);
+  const rows = list.map((l) => ({ l, t: tier(l), key: sha(day + l.id) }))
+    .sort((a, b) => a.t - b.t || (a.t === 2 ? b.l.createdAt - a.l.createdAt : a.key < b.key ? -1 : 1));
+  // Объявления одного человека не стоят подряд, пока есть чужие
+  const out = [];
+  for (let t = 0; t < 4; t++) {
+    const rest = rows.filter((x) => x.t === t).map((x) => x.l), left = {};
+    rest.forEach((l) => (left[l.ownerId] = (left[l.ownerId] || 0) + 1));
+    while (rest.length && out.length < 200) {
+      const last = out.at(-1)?.ownerId, many = Object.keys(left).find((o) => o !== last && left[o] * 2 > rest.length);
+      const i = Math.max(0, rest.findIndex((l) => (many ? l.ownerId === many : l.ownerId !== last)));
+      const [l] = rest.splice(i, 1);
+      left[l.ownerId]--; out.push(l);
+    }
+  }
+  return out;
+}
 app.get('/api/listings', (req, res) => {
   const { q, category, city, deal } = req.query;
-  const sort = req.query.sort || 'new';
+  const sort = req.query.sort || 'mix';
   const vis = visibleFor(req.user);
   const list = searchListings(db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
     (!category || l.category === category) && (!city || l.city === city) && (!deal || l.deal === deal)), q).map((l) => listingView(l));
+  if (sort === 'mix') return res.json(mixed(list));
   // ТОП всегда первый. PRO выше остальных, кроме сортировки по цене: там порядок решает только цена
   const order = sort === 'cheap' ? byPrice(1) : sort === 'expensive' ? byPrice(-1)
     : (a, b) => (b.ownerPro - a.ownerPro) || (sort === 'rating' ? b.ownerRating.avg - a.ownerRating.avg : b.createdAt - a.createdAt);
