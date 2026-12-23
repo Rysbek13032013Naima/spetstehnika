@@ -835,7 +835,9 @@ function bindCall(url, msg) {
     try {
       const first = !phone;
       if (first) phone = (await api(url + '/phone', { method: 'POST' })).phone;
-      document.querySelector('#call [data-go="call"]').innerHTML = '📞 <span class="notr">' + esc(fmtPhone(phone)) + '</span>';
+      const callBtn = document.querySelector('#call [data-go="call"]');
+      if (!callBtn) return; // пока грузился номер, человек ушёл со страницы
+      callBtn.innerHTML = '📞 <span class="notr">' + esc(fmtPhone(phone)) + '</span>';
       // С компьютера не звонят: по первому нажатию просто показываем номер
       if (type === 'call' && first && matchMedia('(hover: hover)').matches) return;
       ping(url + '/event', { type });
@@ -1058,7 +1060,7 @@ async function pageEditRequest(id) {
 
 // ---------- Запчасти: объявления и заявки с category 'part' ----------
 const partsSeg = (on) => `<div class="seg"><button type="button" data-go="#/" class="${on ? '' : 'on'}">🚜 Техника</button><button type="button" data-go="#/parts" class="${on ? 'on' : ''}">🔩 Запчасти</button></div>`;
-document.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b && location.hash !== b.dataset.go) location.hash = b.dataset.go; });
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-go^="#/"]'); if (b && location.hash !== b.dataset.go) location.hash = b.dataset.go; });
 const partTags = (l, full) => [l.cond, full && l.origin, full && l.partGroup, l.fitCat && cat(l.fitCat).name].filter(Boolean).map((x) => `<span class="tag">${esc(x)}</span>`).join('') + (full && l.partNo ? `<span class="tag notr">№ ${esc(l.partNo)}</span>` : '');
 const pstate = { q: '', fitCat: '', sort: 'mix', partGroup: '', cond: '', brand: '' };
 const same = (arr) => arr.map((x) => ({ id: x, name: x }));
