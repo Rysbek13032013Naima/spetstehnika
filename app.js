@@ -277,7 +277,7 @@ function proSheet(text) {
   bindOffer(m, () => { m.remove(); location.hash = '#/pro'; });
 }
 const REPORT_REASONS = ['Мошенничество или обман', 'Оскорбления или неприемлемый контент', 'Спам или реклама', 'Неверная информация', 'Другое'];
-const reportBtn = (type, rid, label = 'Пожаловаться') => `<button type="button" class="linkbtn" data-report="${type}" data-rid="${rid}">⚠️ ${label}</button>`;
+const reportBtn = (type, rid, label = 'Пожаловаться') => `<button type="button" class="linkbtn" data-report="${type}" data-rid="${rid}">⚠️ ${label}</button>${can('content') && ['listing', 'request', 'driver'].includes(type) ? ` · <button type="button" class="linkbtn" data-modhide="${type}" data-rid="${rid}">🛡 Снять с сайта</button>` : ''}`;
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-report]');
   if (!b) return;
@@ -575,7 +575,7 @@ async function pageUser(id) {
       : !ME ? `<div class="box muted">Чтобы оставить отзыв, <a href="#/profile" style="color:var(--acc2)" onclick="sessionStorage.setItem('back','#/user/${u.id}')">войдите</a></div>` : ME.user.id !== u.id ? '<div class="box muted">Отзыв может оставить только тот, кто звонил, писал или откликался на заявку</div>' : ''}
     <h2>Отзывы</h2>
     ${u.reviews.length ? u.reviews.map((r) => `<div class="box review"><div class="hd"><b>${esc(r.authorName)}</b><span class="stars">${stars(r.rating)}</span></div>
-      ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || ME?.user.admin ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}${r.mine ? '' : ' · ' + reportBtn('review', r.id)}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
+      ${r.text ? `<div class="desc">${esc(r.text)}</div>` : ''}<div class="muted">${date(r.createdAt)}${r.mine || can('content') ? ` · <a href="#" data-delrv="${r.id}" style="color:var(--err)">удалить</a>` : ''}${r.mine ? '' : ' · ' + reportBtn('review', r.id)}</div></div>`).join('') : '<div class="box muted">Отзывов пока нет</div>'}
     <h2>Объявления (${u.listings.length})</h2><div class="grid">${u.listings.map(cardHtml).join('') || '<div class="muted">Нет активных объявлений</div>'}</div>`;
   if (canReview) {
     let rating = myReview?.rating || 0;
@@ -1433,7 +1433,7 @@ async function pageProfile() {
     ${META.promo ? `<div class="probar"><span>🎁 PRO бесплатно на время запуска</span><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Что входит</a></div>` : u.pro ? `<div class="probar">⭐ PRO активен до <b>${date(u.proUntil)}</b><a class="btn sm ghost" href="#/pro" style="margin-left:auto">Продлить</a></div>`
       : `<div class="probar"><span>Бесплатный тариф: ${ME.usage.listings}/${ME.limits.listings} объявлений, откликов сегодня ${ME.usage.offersToday}/${ME.limits.offersPerDay}</span><a class="btn sm" href="#/pro" style="margin-left:auto">PRO</a></div>`}
     ${ME.telegram === 'off' ? '<div class="probar"><span>🔔 Узнавайте об откликах сразу: бот напишет вам в Telegram</span><button type="button" class="btn sm" id="tgOn" style="margin-left:auto">Подключить Telegram</button></div>' : ME.telegram === 'on' ? '<div class="probar"><span>✅ Уведомления в Telegram включены</span><button type="button" class="btn sm ghost" id="tgOff" style="margin-left:auto">Отключить</button></div>' : ''}
-    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ: жалобы, оплаты, документы</a><a class="btn dark" href="#/cats" style="margin-bottom:12px">🚜 Админ: виды техники</a><a class="btn dark" href="#/tariff" style="margin-bottom:12px">💰 Админ: тарифы и акция</a>' : ''}
+    ${u.admin ? '<a class="btn dark" href="#/admin" style="margin-bottom:12px">🛠 Админ-панель</a>' : ''}
     <div class="box"><b>Ваша статистика</b> <span class="muted">— сколько человек</span>${statsHtml(ME.stats)}
       <a href="#/user/${u.id}" style="color:var(--acc2);display:block;margin-top:10px">Мой публичный профиль и отзывы ›</a></div>
     <a class="btn ghost" href="#/favorites">❤️ Избранное</a>
@@ -1606,26 +1606,118 @@ function refundSheet(p) {
     catch (err) { toast(err.message); btn.disabled = false; }
   };
 }
+// ---------- Админ-панель: разделы видны по правам ----------
+const can = (role) => !!ME?.user.roles?.includes(role);
+const ADMIN_PAGES = [['#/admin', '🛠 Жалобы и документы', () => can('content') || can('docs')], ['#/stats', '📊 Статистика', () => can('stats')], ['#/cats', '🚜 Виды техники', () => can('cats')], ['#/tariff', '💰 Тарифы и акция', () => ME?.user.owner], ['#/staff', '👥 Админы', () => ME?.user.owner]];
+const adminNav = (cur) => { const list = ADMIN_PAGES.filter((p) => p[2]()); return list.length < 2 ? '' : `<div class="chips">${list.map(([h, n]) => `<a class="chip ${h === cur ? 'on' : ''}" href="${h}">${n}</a>`).join('')}</div>`; };
+const noAccess = () => { $app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>'; };
+// Модератор снимает контент прямо со страницы, без жалобы
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-modhide]');
+  if (!b) return;
+  e.preventDefault();
+  if (!confirm('Снять с сайта? Вернуть сможет только владелец площадки.')) return;
+  try { await api('/api/admin/hide', { method: 'POST', body: { type: b.dataset.modhide, id: b.dataset.rid } }); toast('Снято с сайта'); location.hash = { listing: '#/', request: '#/requests', driver: '#/drivers' }[b.dataset.modhide]; if (b.isConnected) route(); }
+  catch (er) { toast(er.message, 4000); }
+});
+
+const SRC_NAMES = { direct: 'Прямая ссылка', whatsapp: 'WhatsApp', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', telegram: 'Telegram', youtube: 'YouTube', google: 'Google', yandex: 'Яндекс' };
+const AD_LINKS = [['whatsapp', 'WhatsApp'], ['instagram', 'Instagram'], ['tiktok', 'TikTok'], ['telegram', 'Telegram'], ['vizitka', 'Визитка или QR-код']];
+async function pageStats() {
+  if (!can('stats')) return noAccess();
+  let days = 7;
+  const dm = (d) => d.slice(8) + '.' + d.slice(5, 7);
+  const rows = (list, name, empty) => (list.length ? `<table class="stattab">${list.map((x) => `<tr><td>${name(x.name)}</td><td>${x.count}</td></tr>`).join('')}</table>` : `<p class="muted">${empty}</p>`);
+  const own = (x) => `<span class="notr">${esc(x)}</span>`;
+  const draw = async () => {
+    const s = await api('/api/admin/stats?days=' + days), max = Math.max(1, ...s.daily.map((d) => d.web + d.app));
+    const line = (label, k) => `<tr><td>${label}</td><td>${s.fresh[k]}</td><td>${s.total[k]}</td></tr>`;
+    if (!location.hash.startsWith('#/stats')) return;
+    $app.innerHTML = `${adminNav('#/stats')}<h1>Статистика</h1>
+      <div class="seg">${[[1, 'Сегодня'], [7, '7 дней'], [30, '30 дней']].map(([n, t]) => `<button type="button" data-days="${n}" class="${n === days ? 'on' : ''}">${t}</button>`).join('')}</div>
+      <div class="box"><b>Сколько людей заходило</b>
+        <div class="stats three"><div><b>${s.people}</b><span>👥 всего</span></div><div><b>${s.web}</b><span>🌐 на сайт</span></div><div><b>${s.app}</b><span>📱 в приложение</span></div></div>
+        <p class="muted" style="margin:14px 0 0">По дням за 30 дней. Нажмите на столбик, чтобы увидеть число.</p>
+        <div class="vbars">${s.daily.map((d) => { const n = d.web + d.app, t = `${dm(d.d)} · ${n}`; return `<button type="button" title="${t}" aria-label="${t}" data-bar="${t}"><i style="height:${n ? Math.max(3, Math.round(n / max * 100)) : 0}%"></i></button>`; }).join('')}</div>
+        <div class="vaxis notr"><span>${dm(s.daily[0].d)}</span><b id="barv" style="color:var(--tx)"></b><span>${dm(s.daily.at(-1).d)}</span></div>
+        <details style="margin-top:10px"><summary class="muted">Показать таблицей</summary><table class="stattab"><tr><th>День</th><th>Сайт</th><th>Приложение</th></tr>${[...s.daily].reverse().filter((d) => d.d >= s.since).map((d) => `<tr><td>${dm(d.d)}</td><td>${d.web}</td><td>${d.app}</td></tr>`).join('')}</table></details>
+        <p class="muted" style="margin-bottom:0;font-size:13px"><span>Посещения считаются с</span> <span class="notr">${dm(s.since)}</span>. <span>Заходы админов не считаются.</span></p></div>
+      <div class="box"><b>Связь с владельцами</b> <span class="muted">— сколько раз</span>${statsHtml(s.contacts)}
+        <p class="muted" style="margin:12px 0 0">За всё время</p>${statsHtml(s.contactsAll)}</div>
+      <div class="box"><b>Что добавили</b><table class="stattab"><tr><th></th><th>Новых</th><th>Сейчас всего</th></tr>
+        ${line('Пользователи', 'users')}${line('Объявления о технике', 'listings')}${line('Объявления о запчастях', 'parts')}${line('Заявки на технику', 'requests')}${line('Заявки на запчасти', 'partRequests')}${line('Отклики', 'offers')}${line('Анкеты водителей', 'drivers')}</table></div>
+      <div class="box"><b>Искали и не нашли</b><p class="muted" style="margin:4px 0 0">Кого звать на площадку в первую очередь</p>${rows(s.missed, own, 'Пока пусто')}</div>
+      <div class="box"><b>Что ищут</b>${rows(s.searches, own, 'Пока пусто')}</div>
+      <div class="box"><b>Какой раздел открывают</b>${rows(s.cats, (x) => esc(cat(x).name), 'Пока пусто')}</div>
+      <div class="box"><b>Какой город выбирают</b>${rows(s.cities, esc, 'Пока пусто')}</div>
+      <div class="box"><b>Откуда пришли на сайт</b>${rows(s.sources, (x) => (Object.hasOwn(SRC_NAMES, x) ? SRC_NAMES[x] : x === 'vizitka' ? 'Визитка или QR-код' : own(x)), 'Пока пусто')}
+        <p class="muted" style="margin:14px 0 8px">Чтобы видеть, какая реклама работает, ставьте в каждое место свою ссылку:</p>
+        <div class="pick">${AD_LINKS.map(([k, n]) => `<button type="button" class="chip" data-ad="${k}">${n}</button>`).join('')}</div></div>`;
+    $app.querySelectorAll('[data-days]').forEach((b) => b.onclick = () => { days = +b.dataset.days; draw().catch((er) => toast(er.message)); });
+    $app.querySelectorAll('[data-bar]').forEach((b) => b.onclick = b.onpointerenter = () => { $app.querySelectorAll('[data-bar]').forEach((x) => x.classList.toggle('on', x === b)); document.getElementById('barv').textContent = b.dataset.bar; });
+    $app.querySelectorAll('[data-ad]').forEach((b) => b.onclick = async () => {
+      const url = `${location.origin}/?utm_source=${b.dataset.ad}`;
+      try { await navigator.clipboard.writeText(url); toast('Ссылка скопирована'); } catch { prompt('Скопируйте ссылку', url); }
+    });
+  };
+  await draw();
+}
+
+async function pageStaff() {
+  if (!ME?.user.owner) return noAccess();
+  let s = await api('/api/admin/staff');
+  const name = (id) => s.roles.find((r) => r.id === id).name;
+  const edit = (u) => {
+    const m = modal(`<form><h2 style="margin-top:0">${u.roles.length ? 'Доступ админа' : 'Новый админ'}</h2>
+      <p style="margin:0"><b class="notr">${esc(u.name)}</b><br><span class="muted notr">${fmtPhone(u.phone)}</span></p>
+      ${u.roles.length ? '' : `<p class="muted">${u.verified ? '✅ Номер подтверждён' : '⚠️ Номер не подтверждён. Позвоните человеку и убедитесь, что это его профиль.'}</p>`}
+      ${s.roles.map((r) => `<label class="check" style="align-items:flex-start"><input type="checkbox" name="r" value="${r.id}" ${u.roles.includes(r.id) ? 'checked' : ''}><span><b>${r.name}</b><br><span class="muted">${r.about}</span></span></label>`).join('')}
+      <button class="btn" style="margin-top:14px">Сохранить</button>
+      ${u.roles.length ? '<button type="button" class="btn danger" data-off style="margin-top:8px">Убрать из админов</button>' : ''}
+      <button type="button" class="linkb" data-x style="margin-top:10px">Закрыть</button></form>`);
+    const send = async (roles) => { try { s = await api('/api/admin/staff', { method: 'POST', body: { id: u.id, roles } }); m.remove(); toast('Сохранено'); draw(); } catch (er) { toast(er.message, 4000); } };
+    m.querySelector('[data-x]').onclick = () => m.remove();
+    const off = m.querySelector('[data-off]'); if (off) off.onclick = () => { if (confirm('Убрать доступ к админ-панели?')) send([]); };
+    m.querySelector('form').onsubmit = (e) => { e.preventDefault(); const roles = [...e.target.querySelectorAll('[name=r]:checked')].map((x) => x.value); if (!roles.length) return toast('Отметьте хотя бы один раздел'); send(roles); };
+  };
+  const draw = () => {
+    $app.innerHTML = `${adminNav('#/staff')}<h1>Админы</h1>
+      <form class="box" id="stAdd"><b>Добавить админа</b><p class="muted" style="margin:4px 0 0">Человек должен быть зарегистрирован на сайте. Вы сами выберете, что ему доступно.</p>
+        <label>Номер телефона</label><input name="phone" type="tel" inputmode="tel" required placeholder="0555 123 456"><button class="btn" style="margin-top:12px">Найти</button></form>
+      ${s.staff.map((u) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><div><b class="notr">${esc(u.name)}</b><div class="muted notr">${fmtPhone(u.phone)}</div></div>${u.owner ? '<span class="tag">Владелец</span>' : `<button type="button" class="btn sm ghost" data-st="${u.id}">Изменить</button>`}</div>
+        <div style="margin-top:8px">${u.owner ? '<span class="muted">Полный доступ</span>' : u.roles.map((r) => `<span class="tag">${name(r)}</span>`).join(' ')}</div></div>`).join('')}
+      <p class="muted">Оплаты, тарифы и список админов видит только владелец.</p>
+      <h2>Кто что сделал</h2>
+      ${s.log.length ? s.log.map((x) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>${x.text}</b><span class="muted">${ago(x.at)}</span></div>
+        ${x.title ? `<div class="notr">${esc(x.title)}</div>` : ''}<div class="muted notr">${esc(x.name)}</div>${x.canRestore ? `<button type="button" class="btn sm ghost" data-back="${x.id}" style="margin-top:8px">Вернуть на сайт</button>` : ''}</div>`).join('') : '<div class="box muted">Пока пусто</div>'}`;
+    document.getElementById('stAdd').onsubmit = async (e) => { e.preventDefault(); try { const u = await api('/api/admin/staff/find', { method: 'POST', body: { phone: e.target.phone.value } }); if (u.owner) return toast('У владельца и так полный доступ'); edit(u); } catch (er) { toast(er.message, 4000); } };
+    $app.querySelectorAll('[data-st]').forEach((b) => b.onclick = () => edit(s.staff.find((u) => u.id === b.dataset.st)));
+    $app.querySelectorAll('[data-back]').forEach((b) => b.onclick = async () => { try { await api('/api/admin/restore/' + b.dataset.back, { method: 'POST' }); s = await api('/api/admin/staff'); toast('Готово'); draw(); } catch (er) { toast(er.message, 4000); } });
+  };
+  draw();
+}
+
 async function pageAdmin() {
-  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
-  const [list, drv, reps] = await Promise.all([api('/api/admin/payments'), api('/api/admin/drivers'), api('/api/admin/reports')]);
+  const owner = ME?.user.owner, mod = can('content'), docs = can('docs');
+  if (!mod && !docs) { const other = ADMIN_PAGES.find((p) => p[2]()); return other ? location.replace(other[0]) : noAccess(); }
+  const [list, drv, reps] = await Promise.all([owner ? api('/api/admin/payments') : [], docs ? api('/api/admin/drivers') : [], mod ? api('/api/admin/reports') : []]);
   const RT = { listing: '🚜 Объявление', request: '📋 Заявка', driver: '👷 Анкета водителя', review: '⭐ Отзыв', user: '👤 Пользователь' };
   const link = (r) => ({ listing: '#/listing/', request: '#/requests', driver: '#/driver/', user: '#/user/', review: '#/user/' }[r.type]) + ({ listing: r.targetId, driver: r.targetId, user: r.targetId }[r.type] || (r.type === 'request' ? '' : r.ownerId));
   const st = { review: '⏳ На проверке', paid: '✅ Подтверждено', rejected: '❌ Отклонено', refunded: '↩️ Возвращено' };
-  $app.innerHTML = `<h1>Жалобы ${reps.length ? `<span class="badge">${reps.length}</span>` : ''}</h1><p class="muted">Проверяйте жалобы в течение суток — это требование App Store.</p>
+  $app.innerHTML = `${adminNav('#/admin')}${mod ? `<h1>Жалобы ${reps.length ? `<span class="badge">${reps.length}</span>` : ''}</h1><p class="muted">Проверяйте жалобы в течение суток — это требование App Store.</p>
     ${reps.length ? reps.map((r) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><b>${RT[r.type]}</b><span class="muted">${ago(r.createdAt)}</span></div>
       <div class="desc" style="margin:6px 0">${r.exists ? `<a href="${link(r)}" style="text-decoration:underline">${esc(r.title) || '(без текста)'}</a>` : '<span class="muted">Уже удалено</span>'}</div>
       <div class="muted">Автор: ${esc(r.ownerName)} ${r.ownerPhone ? '· ' + fmtPhone(r.ownerPhone) : ''}</div>
       <div style="margin:6px 0">Причина: <b>${esc(r.reason)}</b> <span class="muted">— от ${esc(r.authorName)}</span></div>
       <div class="row" style="flex-wrap:wrap"><button class="btn sm" data-rep="${r.id}" data-act="hide">Удалить контент</button><button class="btn sm danger" data-rep="${r.id}" data-act="ban">Заблокировать автора</button><button class="btn sm ghost" data-rep="${r.id}" data-act="dismiss">Нет нарушения</button></div></div>`).join('')
-      : '<div class="box muted">Новых жалоб нет</div>'}
-    <h1 style="margin-top:24px">Документы водителей</h1><p class="muted">Проверьте, что документ читается и имя совпадает с анкетой. Нажмите на фото, чтобы увеличить.</p>
+      : '<div class="box muted">Новых жалоб нет</div>'}` : ''}
+    ${docs ? `<h1 style="margin-top:24px">Документы водителей</h1><p class="muted">Проверьте, что документ читается и имя совпадает с анкетой. Нажмите на фото, чтобы увеличить.</p>
     ${drv.length ? drv.map((d) => `<div class="box"><div style="display:flex;justify-content:space-between;gap:8px"><a href="#/driver/${d.id}"><b>${esc(d.name)}</b></a><span class="muted">стаж ${years(d.experience)} · ${esc(d.city)}</span></div>
       <div class="muted"><a href="tel:${esc(d.phone)}">${fmtPhone(d.phone)}</a></div>
       ${d.docs.map((x) => `<div class="docrow">${x.image ? `<img class="zoom" src="${esc(x.image)}" alt="">` : '<div class="noimgdoc">📄</div>'}<div class="in"><b>${esc(x.type)}</b><div class="muted">${date(x.at)}</div></div></div>`).join('')}
       <div class="row" style="margin-top:8px"><button class="btn green sm" data-dok="${d.id}">✅ Документы верны</button><button class="btn danger sm" data-dno="${d.id}">Отклонить</button></div></div>`).join('')
-      : '<div class="box muted">Нет документов на проверке</div>'}
-    <h1 style="margin-top:24px">Оплаты и возвраты</h1><p class="muted">Оплата через Finik подтверждается сама. Перевод в Mbank сверьте по коду и сумме, затем подтвердите.</p>
+      : '<div class="box muted">Нет документов на проверке</div>'}` : ''}
+    ${owner ? `<h1 style="margin-top:24px">Оплаты и возвраты</h1><p class="muted">Оплата через Finik подтверждается сама. Перевод в Mbank сверьте по коду и сумме, затем подтвердите.</p>
     ${list.length ? list.map((p) => `<div class="box"><div class="hd" style="display:flex;justify-content:space-between"><span><b>${money(p.amount)}</b>${p.testPaid ? ' <span class="tag">🧪 Тест</span>' : ''}</span><span>${st[p.status] || p.status}</span></div>
       <div>${esc(p.userName)} · <a href="tel:${esc(p.userPhone)}">${fmtPhone(p.userPhone)}</a></div>
       <div class="muted">${esc(p.planName)} · комментарий <b>${esc(p.ref)}</b> · ${p.codeAt ? new Date(p.codeAt).toLocaleString('ru-RU') : ''}</div>
@@ -1634,7 +1726,7 @@ async function pageAdmin() {
       ${p.refund ? `<div class="muted">Вернули ${money(p.refund.amount)} · ${new Date(p.refund.at).toLocaleString('ru-RU')}</div>` : ''}
       ${p.doubles.map((d) => d.refundedAt ? `<div class="muted">Повторная оплата ${money(d.amount)} возвращена</div>` : `<div class="probar" style="background:#fef2f2;border-color:#fecaca"><span>Клиент заплатил ещё раз: <b>${money(d.amount)}</b>, код <b class="notr">${esc(d.code)}</b>. Верните эти деньги в кабинете Finik.</span><button class="btn sm ghost" data-dbl="${esc(d.code)}" data-pid="${p.id}">Деньги возвращены</button></div>`).join('')}
       ${p.status === 'paid' ? `<button class="btn ghost sm" data-refund="${p.id}">↩️ Возврат</button>` : ''}
-      ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}`;
+      ${p.status === 'review' ? `<div class="row"><button class="btn green sm" data-ok="${p.id}">Подтвердить</button><button class="btn danger sm" data-no="${p.id}">Отклонить</button></div>` : ''}</div>`).join('') : '<div class="box muted">Оплат пока нет</div>'}` : ''}`;
   document.querySelectorAll('[data-rep]').forEach((b) => b.onclick = async () => {
     if (b.dataset.act === 'ban' && !confirm('Заблокировать автора? Он не сможет войти, весь его контент скроется.')) return;
     await api('/api/admin/reports/' + b.dataset.rep, { method: 'POST', body: { action: b.dataset.act } }); toast('Готово'); pageAdmin();
@@ -1663,7 +1755,7 @@ function tileImage(file) {
   });
 }
 async function pageTariff() {
-  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
+  if (!ME?.user.owner) return noAccess();
   let t = await api('/api/admin/tariff');
   const send = async (body) => {
     try { t = await api('/api/admin/tariff', { method: 'POST', body }); META = await api('/api/meta'); await loadMe(); toast('Сохранено'); draw(); }
@@ -1671,7 +1763,7 @@ async function pageTariff() {
   };
   const field = (k, label) => `<label>${label}, сом</label><input name="${k}" type="number" inputmode="numeric" min="1" max="1000000" step="1" required value="${t.prices[k]}">`;
   const draw = () => {
-    $app.innerHTML = `<h1>Тарифы и акция</h1>
+    $app.innerHTML = `${adminNav('#/tariff')}<h1>Тарифы и акция</h1>
       <div class="box"><b>${t.promo ? '🎁 Акция включена' : 'Акция выключена'}</b>
         <p class="muted">${t.promo ? 'PRO бесплатно у всех. Купить PRO сейчас нельзя.' : 'PRO работает только у тех, кто оплатил.'}</p>
         <button type="button" class="btn ${t.promo ? 'ghost' : ''}" id="promo">${t.promo ? 'Выключить акцию' : 'Включить акцию: PRO бесплатно всем'}</button></div>
@@ -1688,13 +1780,13 @@ async function pageTariff() {
   draw();
 }
 async function pageCats() {
-  if (!ME?.user.admin) return ($app.innerHTML = '<div class="empty"><div>🔒</div>Нет доступа</div>');
+  if (!can('cats')) return noAccess();
   let list = await api('/api/admin/categories');
   const changed = async (next) => { list = next; META = await api('/api/meta'); draw(); };
   const run = async (fn) => { try { await changed(await fn()); } catch (er) { toast(er.message, 4000); } };
   const img = (c) => esc(c.image || `cat/${c.id}.svg`);
   const draw = () => {
-    $app.innerHTML = `<h1>Виды техники</h1><p class="muted">Изменения сразу видны на сайте. В приложении — после повторного открытия.</p>
+    $app.innerHTML = `${adminNav('#/cats')}<h1>Виды техники</h1><p class="muted">Изменения сразу видны на сайте. В приложении — после повторного открытия.</p>
       <button type="button" class="btn" id="catAdd" style="margin-bottom:12px">+ Добавить вид техники</button>
       ${list.map((c, i) => `<div class="box catrow ${c.hidden ? 'off' : ''}"><img src="${img(c)}" alt=""><div class="in"><b class="notr">${esc(c.name)}</b><div class="muted notr">${esc(c.ky || '—')}</div>${c.hidden ? '<span class="tag">Скрыт</span>' : ''}</div>
         <div class="mvs"><button type="button" data-up="${i}" aria-label="Выше" ${i ? '' : 'disabled'}>↑</button><button type="button" data-down="${i}" aria-label="Ниже" ${i < list.length - 1 ? '' : 'disabled'}>↓</button></div>
@@ -1785,12 +1877,12 @@ async function route() {
   const [p, qs] = (location.hash.slice(1) || (direct ? location.pathname : '/')).split('?');
   const params = new URLSearchParams(qs || '');
   const parts = p.split('/').filter(Boolean);
-  const tab = { '': 'home', parts: 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', request: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile' }[parts[0] || ''];
+  const tab = { '': 'home', parts: 'home', favorites: 'home', listing: 'home', user: 'home', requests: 'requests', request: 'requests', new: 'new', drivers: 'drivers', driver: 'drivers', 'edit-listing': 'profile', 'edit-request': 'profile', pro: 'profile', pay: 'profile', profile: 'profile', reset: 'profile', admin: 'profile', cats: 'profile', tariff: 'profile', stats: 'profile', staff: 'profile' }[parts[0] || ''];
   document.querySelectorAll('.tabbar a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   window.scrollTo(0, 0);
   document.querySelectorAll('.modal.login').forEach((m) => m.remove());
   try {
-    const pages = { parts: pageParts, favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, request: () => pageRequest(parts[1]), drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
+    const pages = { stats: pageStats, staff: pageStaff, parts: pageParts, favorites: pageFavorites, listing: () => pageListing(parts[1]), user: () => pageUser(parts[1]), requests: pageRequests, request: () => pageRequest(parts[1]), drivers: pageDrivers, driver: () => pageDriver(parts[1]), 'edit-listing': () => pageEditListing(parts[1]), 'edit-request': () => pageEditRequest(parts[1]), new: () => pageNew(params), pro: IOS_APP ? pageNoPay : pagePro, pay: IOS_APP ? pageNoPay : () => pagePay(parts[1]), profile: pageProfile, reset: pageReset, admin: pageAdmin, cats: pageCats, tariff: pageTariff };
     if (!parts[0]) await pageHome();
     else if (pages[parts[0]]) await pages[parts[0]]();
     else $app.innerHTML = '<div class="empty"><div>🤷</div>Страница не найдена</div>';
@@ -1829,4 +1921,15 @@ window.addEventListener('popstate', () => { if (!location.hash && location.pathn
 // Тил которгуч: орусча ↔ кыргызча
 const langBtn = document.getElementById('langBtn');
 if (langBtn) { const ky = window.I18N?.lang === 'ky'; langBtn.textContent = ky ? '🌐 Русский' : '🌐 Кыргызча'; langBtn.onclick = () => window.I18N.setLang(ky ? 'ru' : 'ky'); }
-(async () => { await window.I18N?.ready; META = await api('/api/meta'); await loadMe(); route(); })();
+(async () => { await window.I18N?.ready; META = await api('/api/meta'); await loadMe(); route(); visit(); })();
+// Посещение для статистики площадки: раз в день, без имени и номера. Метка рекламы приходит в ссылке: /?utm_source=instagram
+let visitDay = '';
+function visit() {
+  const day = new Date().toDateString(); if (day === visitDay || document.hidden) return;
+  visitDay = day;
+  const qs = new URLSearchParams(location.search), utm = qs.get('utm_source') || (qs.has('igsh') || qs.has('igshid') ? 'instagram' : qs.has('ttclid') ? 'tiktok' : qs.has('gclid') ? 'google' : qs.has('fbclid') ? 'facebook' : '');
+  let ref = ''; try { ref = new URL(document.referrer).hostname; } catch { /* пришёл по прямой ссылке */ }
+  ping('/api/visit', { utm, ref, ...(window.Capacitor?.isNativePlatform?.() ? { app: 1 } : {}) });
+  if (qs.has('utm_source')) history.replaceState(history.state, '', location.pathname + location.hash);
+}
+document.addEventListener('visibilitychange', () => { if (META) visit(); });

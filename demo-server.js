@@ -1,4 +1,4 @@
-window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Вилочный погрузчик\":\"Айрылуу жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Портер (малый грузовик)\":\"Портер (чакан жүк ташуучу)\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Ассенизатор (автоцистерна, бензовоз)\":\"Ассенизатор (автоцистерна, бензин ташуучу)\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\",\"Запчасти\":\"Запчасттар\"}}";
+window.__demoKy = "{\"dict\":{\"Гусеничный экскаватор\":\"Чынжырлуу экскаватор\",\"Колёсный экскаватор\":\"Дөңгөлөктүү экскаватор\",\"Мини-экскаватор\":\"Мини-экскаватор\",\"Петушок (экскаватор-погрузчик)\":\"Петушок (экскаватор-жүк тиегич)\",\"Погрузчик\":\"Жүк тиегич\",\"Мини-погрузчик\":\"Мини жүк тиегич\",\"Вилочный погрузчик\":\"Айрылуу жүк тиегич\",\"Автокран\":\"Автокран\",\"Самосвал\":\"Самосвал\",\"Бульдозер\":\"Бульдозер\",\"Манипулятор\":\"Манипулятор\",\"Самосвал с грейфером\":\"Грейферлүү самосвал\",\"Автовышка\":\"Автомунара\",\"Грейдер\":\"Грейдер\",\"Каток\":\"Каток\",\"Асфальтоукладчик\":\"Асфальт төшөгүч\",\"Дорожная фреза\":\"Жол фрезасы\",\"Автомиксер\":\"Автомиксер\",\"Бетононасос\":\"Бетон насосу\",\"Цементовоз\":\"Цемент ташуучу\",\"Портер (малый грузовик)\":\"Портер (чакан жүк ташуучу)\",\"Грузовик\":\"Жүк ташуучу унаа\",\"Трал\":\"Трал\",\"Контейнеровоз\":\"Контейнер ташуучу\",\"Эвакуатор\":\"Эвакуатор\",\"Ассенизатор (автоцистерна, бензовоз)\":\"Ассенизатор (автоцистерна, бензин ташуучу)\",\"Мусоровоз\":\"Таштанды ташуучу\",\"Трактор\":\"Трактор\",\"Гидромолот\":\"Гидробалка\",\"Грейфер\":\"Грейфер\",\"Ямобур\":\"Чуңкур казгыч\",\"Буровая установка\":\"Бургулоочу установка\",\"Траншеекопатель\":\"Траншея казгыч\",\"Генератор\":\"Генератор\",\"Другое\":\"Башка\",\"PRO на 1 месяц\":\"PRO 1 айга\",\"PRO на 3 месяца\":\"PRO 3 айга\",\"PRO на 12 месяцев\":\"PRO 12 айга\",\"Запчасти\":\"Запчасттар\",\"Жалобы и контент\":\"Даттануулар жана контент\",\"Документы водителей\":\"Айдоочулардын документтери\",\"Виды техники\":\"Техниканын түрлөрү\",\"Статистика\":\"Статистика\"}}";
 // Демо-режим для GitHub Pages: запускает server.js прямо в браузере.
 // Данные хранятся в localStorage посетителя — у каждого своя копия демо-базы.
 (function () {
@@ -323,6 +323,7 @@ function save() {
 // Хостинг останавливает сервер перед обновлением: дописываем базу, чтобы не потерять последние изменения
 if (process.on) for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   if (saveTimer) { clearTimeout(saveTimer); fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db)); fs.renameSync(DB_FILE + '.tmp', DB_FILE); }
+  if (statsTimer) { clearTimeout(statsTimer); writeStats(); }
   process.exit(0);
 });
 // Копия базы раз в день, храним 14 последних. Защищает от ошибки в данных; от потери диска — снимки самого хостинга
@@ -358,8 +359,17 @@ const paidPro = (u) => !!u && u.proUntil > now(); // значок и место 
 const isPro = (u) => !!u && (promoOn() || paidPro(u));
 // На рабочем сайте одного номера мало: телефон при регистрации не проверяется. Отметку admin ставит только сервер (ADMIN_PASSWORD, см. ниже)
 const isAdmin = (u) => !!u && ADMIN_PHONES.includes(u.phone) && (!PROD || u.admin === true);
+// Помощники владельца: каждому владелец открывает только нужные разделы админ-панели. Оплаты, тарифы и сами помощники — только у владельца
+const ROLES = [
+  { id: 'content', name: 'Жалобы и контент', about: 'Разбирает жалобы, снимает объявления, заявки и отзывы, блокирует нарушителей' },
+  { id: 'docs', name: 'Документы водителей', about: 'Видит фото документов водителей и ставит отметку «проверено»' },
+  { id: 'cats', name: 'Виды техники', about: 'Добавляет и меняет виды техники и картинки' },
+  { id: 'stats', name: 'Статистика', about: 'Видит посещения, звонки и что ищут' },
+];
+const rolesOf = (u) => (isAdmin(u) ? ROLES.map((r) => r.id) : ROLES.map((r) => r.id).filter((r) => u?.roles?.includes(r)));
+const isStaff = (u) => rolesOf(u).length > 0;
 const limits = (u) => (isPro(u) ? PRO_LIMITS : FREE_LIMITS);
-const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isAdmin(u), hasPassword: !!u.password });
+const publicUser = (u) => u && ({ id: u.id, name: u.name, phone: u.phone, email: u.email || '', pro: isPro(u), proUntil: u.proUntil || 0, admin: isStaff(u), owner: isAdmin(u), roles: rolesOf(u), hasPassword: !!u.password });
 
 function ratingOf(userId) {
   const rs = db.reviews.filter((r) => r.targetId === userId);
@@ -620,6 +630,12 @@ function auth(req, res, next) {
 }
 const requireAuth = (req, res, next) => (req.user ? next() : res.status(401).json({ error: 'Войдите в аккаунт' }));
 const requireAdmin = (req, res, next) => (isAdmin(req.user) ? next() : res.status(403).json({ error: 'Нет доступа' }));
+const requireRole = (role) => (req, res, next) => (rolesOf(req.user).includes(role) ? next() : res.status(403).json({ error: 'Нет доступа' }));
+// Журнал: кто из админов что сделал. Видит только владелец
+function logAct(req, text, extra = {}) {
+  (db.adminLog ||= []).unshift({ id: id(), at: now(), userId: req.user.id, name: req.user.name, text, ...extra });
+  db.adminLog.length = Math.min(db.adminLog.length, 300);
+}
 // Мобильное приложение (и его веб-версия при разработке) обращается к API с другого адреса.
 // Вход по токену в заголовке, без cookies, поэтому открытый CORS безопасен.
 app.use('/api', (req, res, next) => {
@@ -628,6 +644,54 @@ app.use('/api', (req, res, next) => {
   next();
 });
 app.use('/api', auth);
+
+// ---------- Посещения и поиск: статистика площадки по дням ----------
+// Лежит отдельно от базы: пишется часто, и потеря нескольких секунд не страшна. Людей не храним: только короткий отпечаток случайного ключа устройства
+const STATS_FILE = path.join(DATA_DIR, 'stats.json');
+let days = {}, statsTimer = null, seenKeys = new Set();
+try { if (fs.existsSync(STATS_FILE)) days = JSON.parse(fs.readFileSync(STATS_FILE, 'utf8')) || {}; } catch (e) { console.error('[СТАТИСТИКА] файл не читается:', e.message); }
+function writeStats() { statsTimer = null; try { fs.writeFileSync(STATS_FILE + '.tmp', JSON.stringify(days)); fs.renameSync(STATS_FILE + '.tmp', STATS_FILE); } catch (e) { console.error('[СТАТИСТИКА] не записана:', e.message); } }
+const saveStats = () => { statsTimer ||= setTimeout(writeStats, 5000); };
+const kgDay = (ts = now()) => new Date(ts + KG_TIME).toISOString().slice(0, 10);
+const bump = (o, k) => { o[k] = (Object.hasOwn(o, k) ? o[k] : 0) + 1; };
+const visitCount = (d, app) => (d?.n ? d.n[app ? 1 : 0] : Object.values(d?.v || {}).filter((x) => (x[0] === 'a') === app).length);
+function today() {
+  const k = kgDay();
+  if (!days[k]) {
+    // v — посетители: отпечаток → «w|источник» или «a|источник»; q — что искали; miss — не нашли; c — техника; t — города; e — звонки и просмотры
+    days[k] = { v: {}, q: {}, miss: {}, c: {}, t: {}, e: {} }; seenKeys = new Set();
+    // Старым дням хватает итога
+    for (const d of Object.keys(days)) if (d < kgDay(now() - 62 * DAY) && days[d].v) days[d] = { n: [visitCount(days[d], false), visitCount(days[d], true)], e: days[d].e };
+  }
+  return days[k];
+}
+const SOURCES = [['whatsapp', /whatsapp|wa\.me/], ['instagram', /instagram/], ['facebook', /facebook|fban|fbav|fb\.me/], ['tiktok', /tiktok|musical_ly|bytedance/], ['telegram', /telegram|t\.me/], ['youtube', /youtu/], ['google', /google/], ['yandex', /yandex|ya\.ru/]];
+function visitSource(b, ua, host) {
+  const utm = String(b.utm || '').toLowerCase().slice(0, 60), ref = String(b.ref || '').toLowerCase().slice(0, 100);
+  for (const s of [utm, ref, ua]) { const hit = s && SOURCES.find(([, re]) => re.test(s)); if (hit && (s !== ua || !/google|yandex/.test(hit[0]))) return hit[0]; }
+  const own = utm.replace(/[^a-zа-яё0-9.-]/g, '').slice(0, 24) || ref.replace(/^www\./, '').replace(/[^a-z0-9.-]/g, '').slice(0, 40);
+  return !own || own === host.replace(/^www\./, '') ? 'direct' : own;
+}
+app.post('/api/visit', (req, res) => {
+  res.json({ ok: true });
+  const ua = String(req.headers['user-agent'] || '').toLowerCase(), b = req.body || {};
+  if (!req.device || /bot|crawl|spider|slurp|headless/.test(ua)) return;
+  const { v } = today(), k = sha(req.device).slice(0, 10);
+  if (isStaff(req.user)) { if (v[k]) { delete v[k]; saveStats(); } return; } // свои заходы не считаем
+  if (v[k] || Object.keys(v).length >= 50000) return;
+  v[k] = b.app ? 'a|app' : 'w|' + visitSource(b, ua, String(req.headers.host || '').split(':')[0]);
+  saveStats();
+});
+// Один человек за день считается один раз на каждый запрос, вид техники и город
+function noteSearch(req, found) {
+  if (!req.device || isStaff(req.user)) return;
+  const d = today(), once = (x) => { const k = req.device + '|' + x; if (seenKeys.has(k) || seenKeys.size > 200000) return false; seenKeys.add(k); return true; };
+  const { category, city } = req.query, q = String(req.query.q || '').toLowerCase().replace(/[^\p{L}\p{N} .-]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (q.length > 1 && (Object.hasOwn(d.q, q) || Object.keys(d.q).length < 2000) && once('q' + q)) { bump(d.q, q); if (!found) bump(d.miss, q); }
+  if (typeof category === 'string' && anyCat(category) && once('c' + category)) bump(d.c, category);
+  if (CITIES.includes(city) && once('t' + city)) bump(d.t, city);
+  saveStats();
+}
 
 // Удалить фото с диска вместе с уменьшенной копией
 const dropPhotos = (urls) => urls.forEach((x) => {
@@ -648,6 +712,7 @@ function track(l, type, req) {
   if (req.user && req.user.id === l.ownerId) return;
   if (!l.stats[type].includes(req.visitor)) {
     l.stats[type].push(req.visitor);
+    bump(today().e, type); saveStats();
     if (CONTACT_TYPES.includes(type)) addContact(l.ownerId, req.visitor);
     save();
   }
@@ -975,8 +1040,9 @@ app.post('/api/users/:id/reviews', requireAuth, (req, res) => {
   res.json({ ok: true, rating: ratingOf(target.id) });
 });
 app.delete('/api/reviews/:id', requireAuth, (req, res) => {
-  const i = db.reviews.findIndex((r) => r.id === req.params.id && (r.authorId === req.user.id || isAdmin(req.user)));
+  const i = db.reviews.findIndex((r) => r.id === req.params.id && (r.authorId === req.user.id || isAdmin(req.user) || (rolesOf(req.user).includes('content') && r.targetId !== req.user.id)));
   if (i < 0) return res.status(404).json({ error: 'Не найдено' });
+  if (db.reviews[i].authorId !== req.user.id) logAct(req, 'Удалил отзыв', { title: String(db.reviews[i].text || '').slice(0, 100) });
   db.reviews.splice(i, 1); save();
   res.json({ ok: true });
 });
@@ -1356,6 +1422,7 @@ app.get('/api/listings', (req, res) => {
   const vis = visibleFor(req.user);
   const list = searchListings(db.listings.filter((l) => l.active && !l.adminHidden && vis(l.ownerId) &&
     (category ? l.category === category : l.category !== 'part') && (!city || l.city === city) && (!deal || l.deal === deal)), q).map((l) => listingView(l));
+  noteSearch(req, list.length);
   const max = category === 'part' ? 1000 : 200; // запчастей у одного магазина десятки, а фильтруем их на странице
   if (sort === 'mix') return res.json(mixed(list, max));
   // ТОП всегда первый. PRO выше остальных, кроме сортировки по цене: там порядок решает только цена
@@ -1615,7 +1682,7 @@ const reqNames = (r) => { const c = anyCat(r.category) || { name: 'Техник�
 app.post('/api/requests/:id/choose', requireAuth, (req, res) => {
   const r = db.requests.find((x) => x.id === req.params.id && x.ownerId === req.user.id);
   if (!r) return res.status(404).json({ error: 'Заявка не найдена' });
-  if (r.status !== 'open' && !r.chosenId) return res.status(400).json({ error: 'Заявка уже закрыта' });
+  if (r.adminClosed || (r.status !== 'open' && !r.chosenId)) return res.status(400).json({ error: 'Заявка уже закрыта' });
   const o = r.offers.find((x) => x.id === req.body.offerId);
   if (req.body.offerId && !o) return res.status(404).json({ error: 'Отклик не найден' });
   if (!o && !r.chosenId) return res.status(400).json({ error: 'Отклик не найден' });
@@ -1829,7 +1896,7 @@ app.post('/api/users/:id/block', requireAuth, (req, res) => {
 });
 
 // --- Админ: жалобы
-app.get('/api/admin/reports', requireAdmin, (req, res) => {
+app.get('/api/admin/reports', requireRole('content'), (req, res) => {
   res.json(db.reports.filter((r) => r.status === 'open').sort((a, b) => b.createdAt - a.createdAt).map((r) => {
     const t = reportTarget(r.type, r.targetId);
     const owner = db.users.find((u) => u.id === r.ownerId), author = db.users.find((u) => u.id === r.authorId);
@@ -1837,19 +1904,44 @@ app.get('/api/admin/reports', requireAdmin, (req, res) => {
   }));
 });
 // action: hide — убрать контент; ban — заблокировать автора целиком; dismiss — жалоба не подтвердилась
-app.post('/api/admin/reports/:id', requireAdmin, (req, res) => {
+// Помощник не решает сам за себя и не трогает владельца и других админов
+const notYours = (req, ownerId) => !isAdmin(req.user) && (ownerId === req.user.id || isStaff(db.users.find((u) => u.id === ownerId)));
+const NOT_YOURS = 'Это касается админа. Решает только владелец площадки';
+function hideContent(req, type, t) {
+  const extra = { type, targetId: t.item.id, title: t.title.slice(0, 100) };
+  if (type === 'listing' || type === 'driver') Object.assign(t.item, { active: false, adminHidden: true });
+  if (type === 'request') Object.assign(t.item, { status: 'closed', adminClosed: true });
+  if (type === 'review') db.reviews = db.reviews.filter((x) => x.id !== t.item.id);
+  logAct(req, { listing: 'Снял объявление', driver: 'Скрыл анкету водителя', request: 'Закрыл заявку', review: 'Удалил отзыв' }[type], extra);
+}
+// Снять контент без жалобы, прямо со страницы объявления, заявки или анкеты
+app.post('/api/admin/hide', requireRole('content'), (req, res) => {
+  const type = String(req.body.type), t = ['listing', 'request', 'driver'].includes(type) && reportTarget(type, req.body.id);
+  if (!t) return res.status(404).json({ error: 'Не найдено' });
+  if (notYours(req, t.ownerId)) return res.status(400).json({ error: NOT_YOURS });
+  hideContent(req, type, t); save();
+  res.json({ ok: true });
+});
+// Владелец отменяет решение помощника
+app.post('/api/admin/restore/:id', requireAdmin, (req, res) => {
+  const x = db.adminLog?.find((r) => r.id === req.params.id), t = x?.targetId && ['listing', 'request', 'driver'].includes(x.type) && reportTarget(x.type, x.targetId);
+  if (!t || !(t.item.adminHidden || t.item.adminClosed)) return res.status(400).json({ error: 'Возвращать нечего: уже удалено или возвращено' });
+  if (x.type === 'request') t.item.status = t.item.chosenId ? 'closed' : 'open'; else t.item.active = true;
+  delete t.item.adminHidden; delete t.item.adminClosed;
+  logAct(req, 'Вернул на сайт', { title: x.title }); save();
+  res.json({ ok: true });
+});
+app.post('/api/admin/reports/:id', requireRole('content'), (req, res) => {
   const r = db.reports.find((x) => x.id === req.params.id);
   if (!r) return res.status(404).json({ error: 'Не найдено' });
   const action = req.body.action;
   const t = reportTarget(r.type, r.targetId);
-  if (action === 'hide' && t) {
-    if (r.type === 'listing' || r.type === 'driver') Object.assign(t.item, { active: false, adminHidden: true });
-    if (r.type === 'request') t.item.status = 'closed';
-    if (r.type === 'review') db.reviews = db.reviews.filter((x) => x.id !== t.item.id);
-  }
+  if (notYours(req, r.ownerId)) return res.status(400).json({ error: NOT_YOURS });
+  if (action === 'hide' && t && r.type !== 'user') hideContent(req, r.type, t);
+  if (action === 'dismiss') logAct(req, 'Отклонил жалобу', { title: t?.title.slice(0, 100) || '' });
   if (action === 'ban') {
     const u = db.users.find((x) => x.id === r.ownerId);
-    if (u && !isAdmin(u)) { u.banned = true; for (const [tok, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[tok]; }
+    if (u && !isAdmin(u)) { u.banned = true; logAct(req, 'Заблокировал пользователя', { title: u.name }); for (const [tok, s] of Object.entries(db.sessions)) if (s.userId === u.id) delete db.sessions[tok]; }
   }
   // Закрываем все открытые жалобы на этот же объект
   db.reports.filter((x) => x.status === 'open' && x.type === r.type && x.targetId === r.targetId).forEach((x) => { x.status = action === 'dismiss' ? 'dismissed' : 'resolved'; x.resolvedAt = now(); });
@@ -2021,14 +2113,14 @@ app.post('/api/payments/:id/code', requireAuth, (req, res) => {
 const catUsed = (cid) => [...db.listings, ...db.requests].filter((x) => x.category === cid || x.fitCat === cid).length + db.drivers.filter((d) => d.categories.includes(cid)).length;
 const adminCats = () => CATEGORIES.map((c) => ({ ...c, hidden: !!c.hidden, custom: !!c.custom, ky: kyName(c), ownImage: !!db.cats.edit[c.id]?.image, used: catUsed(c.id) }));
 const catName = (v) => String(v || '').replace(/[<>"&]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
-const catsChanged = (res) => { buildCats(); buildCatWords(); save(); res.json(adminCats()); };
+const catsChanged = (res, req) => { logAct(req, 'Изменил виды техники'); buildCats(); buildCatWords(); save(); res.json(adminCats()); };
 function placeCat(cid, to) {
   const order = CATEGORIES.map((c) => c.id).filter((x) => x !== cid);
   order.splice(Math.min(order.length, Math.max(0, Math.round(to) - 1)), 0, cid);
   db.cats.order = order;
 }
-app.get('/api/admin/categories', requireAdmin, (req, res) => res.json(adminCats()));
-app.post('/api/admin/categories', requireAdmin, (req, res) => {
+app.get('/api/admin/categories', requireRole('cats'), (req, res) => res.json(adminCats()));
+app.post('/api/admin/categories', requireRole('cats'), (req, res) => {
   const b = req.body, cur = b.id ? CATEGORIES.find((c) => c.id === b.id) : null;
   if (b.id && !cur) return res.status(404).json({ error: 'Не найдено' });
   if (!cur && CATEGORIES.length >= 100) return res.status(400).json({ error: 'Слишком много видов техники' });
@@ -2042,27 +2134,27 @@ app.post('/api/admin/categories', requireAdmin, (req, res) => {
   if (image || b.resetImage) { if (e.image) dropPhotos([e.image]); if (image) e.image = image; else delete e.image; }
   buildCats();
   if (Number(b.pos) > 0) placeCat(cid, Number(b.pos));
-  catsChanged(res);
+  catsChanged(res, req);
 });
-app.post('/api/admin/categories/:id/hide', requireAdmin, (req, res) => {
+app.post('/api/admin/categories/:id/hide', requireRole('cats'), (req, res) => {
   const c = CATEGORIES.find((x) => x.id === req.params.id);
   if (!c) return res.status(404).json({ error: 'Не найдено' });
   if (c.id === 'other') return res.status(400).json({ error: '«Другое» скрыть нельзя: сюда попадает техника без своего вида' });
   (db.cats.edit[c.id] ||= {}).hidden = !!req.body.on;
-  catsChanged(res);
+  catsChanged(res, req);
 });
-app.post('/api/admin/categories/:id/move', requireAdmin, (req, res) => {
+app.post('/api/admin/categories/:id/move', requireRole('cats'), (req, res) => {
   if (!CATEGORIES.some((x) => x.id === req.params.id) || !(Number(req.body.to) > 0)) return res.status(404).json({ error: 'Не найдено' });
   placeCat(req.params.id, Number(req.body.to));
-  catsChanged(res);
+  catsChanged(res, req);
 });
-app.delete('/api/admin/categories/:id', requireAdmin, (req, res) => {
+app.delete('/api/admin/categories/:id', requireRole('cats'), (req, res) => {
   const cid = req.params.id, e = db.cats.edit[cid];
   if (!e?.custom) return res.status(400).json({ error: 'Этот вид можно только скрыть' });
   if (catUsed(cid)) return res.status(400).json({ error: 'С этим видом есть объявления, заявки или анкеты. Его можно только скрыть' });
   if (e.image) dropPhotos([e.image]);
   delete db.cats.edit[cid]; db.cats.order = db.cats.order.filter((x) => x !== cid);
-  catsChanged(res);
+  catsChanged(res, req);
 });
 const tariffView = () => ({ promo: promoOn(), prices: Object.fromEntries(Object.entries(PRICE_ITEMS).map(([k, x]) => [k, x.price])) });
 app.get('/api/admin/tariff', requireAdmin, (req, res) => res.json(tariffView()));
@@ -2085,19 +2177,23 @@ app.get('/api/admin/payments', requireAdmin, (req, res) => {
   res.json(list);
 });
 // --- Админ: проверка документов водителей
-app.get('/api/admin/drivers', requireAdmin, (req, res) => {
+app.get('/api/admin/drivers', requireRole('docs'), (req, res) => {
   res.json(db.drivers.filter((d) => d.docsStatus === 'pending').sort((a, b) => b.createdAt - a.createdAt)
     .map((d) => ({ ...driverView(d), phone: d.phone, docs: docsWithImages(d) })));
 });
-app.post('/api/admin/drivers/:id/verify', requireAdmin, (req, res) => {
+app.post('/api/admin/drivers/:id/verify', requireRole('docs'), (req, res) => {
   const d = db.drivers.find((x) => x.id === req.params.id);
   if (!d) return res.status(404).json({ error: 'Не найдено' });
+  if (notYours(req, d.ownerId)) return res.status(400).json({ error: NOT_YOURS });
+  logAct(req, 'Подтвердил документы', { title: d.name });
   d.docsStatus = 'verified'; d.docsReason = ''; d.verifiedAt = now(); save();
   res.json({ ok: true });
 });
-app.post('/api/admin/drivers/:id/reject', requireAdmin, (req, res) => {
+app.post('/api/admin/drivers/:id/reject', requireRole('docs'), (req, res) => {
   const d = db.drivers.find((x) => x.id === req.params.id);
   if (!d) return res.status(404).json({ error: 'Не найдено' });
+  if (notYours(req, d.ownerId)) return res.status(400).json({ error: NOT_YOURS });
+  logAct(req, 'Отклонил документы', { title: d.name });
   d.docsStatus = 'rejected'; d.docsReason = String(req.body.reason || 'Документ не читается').slice(0, 200); save();
   res.json({ ok: true });
 });
@@ -2131,6 +2227,56 @@ app.post('/api/admin/payments/:id/refund', requireAdmin, (req, res) => {
   Object.assign(p, { status: 'refunded', refund: { amount, reason: String(req.body.reason || '').slice(0, 200), at: now() } });
   save();
   res.json({ ok: true });
+});
+
+// --- Админ: помощники. Добавляет и убирает только владелец
+const staffView = (u) => ({ id: u.id, name: u.name, phone: u.phone, createdAt: u.createdAt, verified: !!u.phoneVerified, owner: isAdmin(u), banned: !!u.banned, roles: rolesOf(u) });
+const staffList = () => ({
+  roles: ROLES, staff: db.users.filter(isStaff).map(staffView),
+  log: (db.adminLog || []).slice(0, 50).map((x) => { const t = x.targetId && x.type !== 'review' && reportTarget(x.type, x.targetId); return { ...x, canRestore: !!t && !!(t.item.adminHidden || t.item.adminClosed) }; }),
+});
+app.get('/api/admin/staff', requireAdmin, (req, res) => res.json(staffList()));
+app.post('/api/admin/staff/find', requireAdmin, (req, res) => {
+  const u = db.users.find((x) => x.phone === normPhone(req.body.phone));
+  if (!u) return res.status(404).json({ error: 'Этот номер ещё не зарегистрирован. Пусть человек сначала создаст профиль на сайте' });
+  if (u.banned) return res.status(400).json({ error: 'Этот пользователь заблокирован' });
+  res.json(staffView(u));
+});
+app.post('/api/admin/staff', requireAdmin, (req, res) => {
+  const u = db.users.find((x) => x.id === req.body.id), roles = ROLES.map((r) => r.id).filter((r) => Array.isArray(req.body.roles) && req.body.roles.includes(r));
+  if (!u || u.banned) return res.status(404).json({ error: 'Пользователь не найден' });
+  if (isAdmin(u)) return res.status(400).json({ error: 'У владельца и так полный доступ' });
+  const had = isStaff(u);
+  if (roles.length) u.roles = roles; else delete u.roles;
+  logAct(req, !roles.length ? 'Убрал админа' : had ? 'Изменил доступ админа' : 'Добавил админа', { title: u.name }); save();
+  res.json(staffList());
+});
+
+// --- Админ: статистика площадки за 1, 7 или 30 дней
+app.get('/api/admin/stats', requireRole('stats'), (req, res) => {
+  const n = [1, 7, 30].includes(Number(req.query.days)) ? Number(req.query.days) : 7;
+  const from = Date.parse(kgDay()) - KG_TIME - (n - 1) * DAY; // полночь по Бишкеку
+  const lastDays = (k) => Array.from({ length: k }, (_, i) => kgDay(now() - (k - 1 - i) * DAY));
+  const people = new Map(), sum = { q: new Map(), miss: new Map(), c: new Map(), t: new Map(), e: new Map() };
+  for (const k of lastDays(n)) {
+    const d = days[k]; if (!d) continue;
+    for (const [p, v] of Object.entries(d.v || {})) if (!people.has(p) || people.get(p).endsWith('|direct')) people.set(p, v);
+    for (const f of Object.keys(sum)) for (const [x, c] of Object.entries(d[f] || {})) sum[f].set(x, (sum[f].get(x) || 0) + c);
+  }
+  const top = (m, k = 10) => [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(([name, count]) => ({ name, count }));
+  const src = new Map(); let inApp = 0;
+  for (const v of people.values()) if (v[0] === 'a') inApp++; else src.set(v.slice(2), (src.get(v.slice(2)) || 0) + 1);
+  const fresh = (list, ok = () => true) => list.filter((x) => x.createdAt >= from && ok(x)).length;
+  const tech = (x) => x.category !== 'part', part = (x) => x.category === 'part', offers = db.requests.flatMap((r) => r.offers), live = db.listings.filter((l) => l.active && shown(l));
+  const all = Object.fromEntries(STAT_TYPES.map((t) => [t, [...db.listings, ...db.drivers].reduce((s, x) => s + (x.stats?.[t]?.length || 0), 0)]));
+  res.json({
+    days: n, since: Object.keys(days).sort()[0] || kgDay(), people: people.size, web: people.size - inApp, app: inApp,
+    daily: lastDays(30).map((d) => ({ d, web: visitCount(days[d], false), app: visitCount(days[d], true) })),
+    fresh: { users: fresh(db.users), listings: fresh(db.listings, tech), parts: fresh(db.listings, part), requests: fresh(db.requests, tech), partRequests: fresh(db.requests, part), offers: fresh(offers), drivers: fresh(db.drivers) },
+    total: { users: db.users.length, listings: live.filter(tech).length, parts: live.filter(part).length, requests: db.requests.filter((r) => isOpen(r) && tech(r)).length, partRequests: db.requests.filter((r) => isOpen(r) && part(r)).length, offers: offers.length, drivers: db.drivers.filter((d) => d.active && shown(d)).length },
+    contacts: Object.fromEntries(STAT_TYPES.map((t) => [t, sum.e.get(t) || 0])), contactsAll: all,
+    sources: top(src), searches: top(sum.q), missed: top(sum.miss), cats: top(sum.c), cities: top(sum.t),
+  });
 });
 
 app.listen(PORT, () => {
